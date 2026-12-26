@@ -223,3 +223,37 @@ and duplicate mappings are refused, including through hard links.
   an inactive mapping, then reopen read-only and check the filesystem.
   If an operation remains blocked in the kernel, stop issuing disk commands
   and use the system console for recovery.
+
+## Using libcryptsetup
+
+The installed header is the upstream header. The OpenBSD shared library
+exports the implemented LUKS1 subset of the upstream symbol list. It covers
+device contexts, logging, confirmation, formatting, loading, UUIDs, header
+backups, keyfile input, PBKDF settings, keyslot operations, volume key
+verification, activation, status and deactivation. See `test-api.c` and
+`test-active.c` for complete examples. The following commands work from
+the build directory after installation.
+
+```sh
+nm -D -g /usr/local/lib/libcryptsetup.so.1.0 | awk '$2 == "T" {print $3}'
+example=$(mktemp -d "$HOME/cryptsetup-api.XXXXXXXX")
+cc -o "$example/test-api" test-api.c $(pkg-config --cflags --libs libcryptsetup)
+xz -dc ../tests/luks1-images.tar.xz > "$example/images.tar"
+(cd "$example" && tar -xf images.tar)
+"$example/test-api" "$example/luks1-images/keyfile1" "$example"/luks1-images/*.img
+```
+
+Use `crypt_init` with the container path and `crypt_load` with
+`CRYPT_LUKS1`. A null mapping name in `crypt_activate_by_passphrase`
+checks a credential. A nonnegative return value identifies the unlocked
+slot, which can be greater than zero. Pass `CRYPT_ACTIVATE_READONLY` to
+activate read-only. Use `crypt_status`, `crypt_get_active_device` and
+`crypt_deactivate` with the mapping name. `crypt_init_by_name` can return
+an untyped context if the backing path has disappeared or changed.
+Always release contexts with `crypt_free`.
+
+Library callers supply their own confirmation policy, protect process
+memory and handle errors. Install a confirmation callback before destructive
+operations. Use `crypt_safe_free` for keys allocated by the library and
+wipe application buffers when finished. Keep credentials out of command
+lines and environment variables.
