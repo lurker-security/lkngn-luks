@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Exercise loss of the worker on an idle disposable mapping.
+. "$(dirname "$0")/gate-common.sh"
+truncate -s 32M "$image"
+printf 'test\000key' >"$tmp/key"
+"$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image" "$tmp/key"
+gate_open -d "$tmp/key"
+dd if=/dev/urandom of="$tmp/data" bs=64k count=4 status=none
+dd if="$tmp/data" of="$dev" bs=64k status=none
+gate_close
+
+gate_open -d "$tmp/key"
+geom gate list "mapper/$name" >"$tmp/provider"
+pid=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v2" {print $5}' "$tmp/provider")
+unit=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v2" && $4 != 0 {print $3}' "$tmp/provider")
+[ "$pid" -gt 1 ] && [ "$unit" -ge 0 ] || fail "Missing worker or vnode disk"
+[ -c "/dev/md$unit" ] || fail "Missing md$unit"
+case "$(ps -p "$pid" -o args=)" in
+	"cryptsetup-ggate: mapper/$name (cryptsetup-ggate)") ;;
+	*) fail "Unexpected process for $name" ;;
+esac
+kill -KILL "$pid"
+for i in $(jot 100); do
+	kill -0 "$pid" 2>/dev/null || break
+	sleep 0.05
+done
+if kill -0 "$pid" 2>/dev/null; then fail "Worker did not exit"; fi
+gate_close
+[ ! -e "/dev/md$unit" ] || fail "Temporary disk left behind"
+gate_open --readonly -d "$tmp/key"
+dd if="$dev" of="$tmp/recovered" bs=64k count=4 status=none
+cmp "$tmp/data" "$tmp/recovered"
+gate_close
+echo "Verified orphan removal and recovery of previously flushed data"

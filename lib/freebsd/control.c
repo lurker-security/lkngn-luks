@@ -5,6 +5,7 @@
 #include <sys/disk.h>
 #include <sys/event.h>
 #include <sys/file.h>
+#include <sys/mdioctl.h>
 #include <sys/wait.h>
 
 #include "internal.h"
@@ -64,6 +65,22 @@ static int wait_exit(int kq)
 	return WIFEXITED(ev.data) && WEXITSTATUS(ev.data) == 0 ? 0 : -EIO;
 }
 
+static int remove_orphan_md(struct crypt_device *cd, const struct gate_md *md)
+{
+	int ctl, r;
+
+	ctl = open("/dev/" MDCTL_NAME, O_RDWR | O_CLOEXEC);
+	if (ctl < 0)
+		r = -errno;
+	else {
+		r = gate_md_detach(ctl, md);
+		close(ctl);
+	}
+	if (r)
+		log_err(cd, _("Cannot release temporary md%u: %s."), md->unit, strerror(-r));
+	return r;
+}
+
 int dm_remove_device(struct crypt_device *cd, const char *name, uint32_t flags)
 {
 	struct g_gate_ctl_destroy destroy = {
@@ -113,10 +130,17 @@ int dm_remove_device(struct crypt_device *cd, const char *name, uint32_t flags)
 	/* GEOM checks the current access counts atomically. Never force a
 	 * removal, even if the provider was idle when we queried it. */
 	strlcpy(destroy.gctl_name, state.map.name, sizeof(destroy.gctl_name));
-	if (ioctl(ctl, G_GATE_CMD_DESTROY, &destroy))
+	if (ioctl(ctl, G_GATE_CMD_DESTROY, &destroy)) {
 		r = -errno;
-	else if (kq >= 0)
+		goto out;
+	}
+	if (kq >= 0)
 		r = wait_exit(kq);
+	if (state.md.id && (kq < 0 || r == -EIO)) {
+		int cleanup = remove_orphan_md(cd, &state.md);
+		if (!r)
+			r = cleanup;
+	}
 out:
 	if (kq >= 0)
 		close(kq);
