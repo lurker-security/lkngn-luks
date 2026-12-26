@@ -59,6 +59,20 @@ static void check_header(const char *image, const char *keyfile)
 	crypt_free(cd);
 }
 
+static void check_keyfiles(struct crypt_device *cd)
+{
+	char path[] = "/tmp/cryptsetup-keyfile.XXXXXXXX";
+	const char bytes[] = { 'X', 'a', 0, 'b', '\n', 'Y', 0, 'z', (char)0xff, 0, 'Z' };
+	int fd = mkstemp(path);
+
+	assert(fd >= 0 && write(fd, bytes, sizeof(bytes)) == sizeof(bytes) && !close(fd));
+	assert(crypt_keyslot_add_by_keyfile(cd, 4, path, 4, path, 4) == -EPERM);
+	assert(crypt_keyslot_add_by_keyfile_offset(cd, 4, path, 4, 1, path, 4, 6) == 4);
+	assert(crypt_activate_by_keyfile_offset(cd, NULL, 4, path, 4, 6, 0) == 4);
+	assert(crypt_activate_by_keyfile_device_offset(cd, NULL, 4, path, 4, 7, 0) == -EPERM);
+	assert(!unlink(path));
+}
+
 static void check_slots(struct crypt_device *cd, const char *image)
 {
 	const char first[] = { 'a', 0, 'b', '\n' };
@@ -121,6 +135,7 @@ static void check_format(void)
 	assert(crypt_get_data_offset(cd) == 4096);
 	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_INACTIVE);
 	check_slots(cd, image);
+	check_keyfiles(cd);
 	crypt_free(cd);
 	assert(!crypt_init(&cd, image));
 	assert(!crypt_load(cd, NULL, NULL));

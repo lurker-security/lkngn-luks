@@ -2,6 +2,7 @@
 /* LUKS1 passphrase and volume key operations. */
 
 #include <errno.h>
+#include <limits.h>
 #include <strings.h>
 #include "context.h"
 
@@ -121,4 +122,41 @@ int crypt_keyslot_add_by_passphrase(struct crypt_device *cd, int slot,
 		r = set_slot(cd, slot, vk ? vk : cd->volume_key, new_pass, new_len);
 	crypt_free_volume_key(vk);
 	return container_release(cd->dev, r);
+}
+
+int crypt_keyslot_add_by_keyfile_device_offset(struct crypt_device *cd, int slot,
+	const char *file, size_t size, uint64_t offset,
+	const char *new_file, size_t new_size, uint64_t new_offset)
+{
+	char *pass = NULL, *new_pass = NULL;
+	size_t len, new_len;
+	int r;
+
+	if (!crypt_get_type(cd) || !file || !new_file ||
+	    size > INT_MAX || new_size > INT_MAX ||
+	    offset > INT64_MAX || new_offset > INT64_MAX)
+		return -EINVAL;
+	r = crypt_keyfile_device_read(cd, file, &pass, &len, offset, size, 0);
+	if (!r)
+		r = crypt_keyfile_device_read(cd, new_file, &new_pass, &new_len, new_offset, new_size, 0);
+	if (!r)
+		r = crypt_keyslot_add_by_passphrase(cd, slot, pass, len, new_pass, new_len);
+	crypt_safe_free(new_pass);
+	crypt_safe_free(pass);
+	return r;
+}
+
+int crypt_keyslot_add_by_keyfile_offset(struct crypt_device *cd, int slot,
+	const char *file, size_t size, size_t offset,
+	const char *new_file, size_t new_size, size_t new_offset)
+{
+	return crypt_keyslot_add_by_keyfile_device_offset(cd, slot, file, size, offset,
+							 new_file, new_size, new_offset);
+}
+
+int crypt_keyslot_add_by_keyfile(struct crypt_device *cd, int slot,
+	const char *file, size_t size, const char *new_file, size_t new_size)
+{
+	return crypt_keyslot_add_by_keyfile_device_offset(cd, slot, file, size, 0,
+							 new_file, new_size, 0);
 }
