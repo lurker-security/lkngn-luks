@@ -70,3 +70,19 @@ before=$(sha256 -q "$image")
 reject luksAddKey -q --pbkdf-force-iterations 10000 -d "$key" "$image" "$new"
 test "$(sha256 -q "$image")" = "$before"
 echo "All eight LUKS1 slots and non-destructive capacity checks passed"
+reject luksKillSlot -d "$key" "$image" 0
+reject luksKillSlot -d "$key" "$image" 8
+reject luksKillSlot -d "$key" "$image" 1x
+reject luksRemoveKey "$image" "$new"
+test "$(sha256 -q "$image")" = "$before"
+./cryptsetup luksRemoveKey -d "$new" --keyfile-offset 7 -l 5 "$image"
+reject open --test-passphrase -S 7 -d "$new" --keyfile-offset 7 -l 5 "$image"
+for slot in 1 2 3 4 5 6; do
+	./cryptsetup luksKillSlot -d "$key" "$image" "$slot"
+done
+before=$(sha256 -q "$image")
+reject luksKillSlot -q -d "$key" "$image" 0
+reject luksRemoveKey -q "$image" "$key"
+test "$(sha256 -q "$image")" = "$before"
+./cryptsetup open --test-passphrase -S 0 -d "$key" "$image"
+echo "Credential removal, remaining-key verification and last-slot protection passed"

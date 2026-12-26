@@ -29,13 +29,17 @@ static const struct poptOption upstream[] = {
 
 enum action {
 	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8, STATUS = 16, CLOSE = 32, OPEN = 64,
-	ADD = 128
+	ADD = 128, REMOVE = 256, KILL = 512
 };
+
+#define KEY_INPUT (FORMAT | OPEN | ADD | REMOVE | KILL)
 
 static const struct {
 	const char *name;
 	enum action action;
 } commands[] = {
+	{ REMOVEKEY_ACTION, REMOVE },
+	{ KILLKEY_ACTION, KILL },
 	{ ADDKEY_ACTION, ADD },
 	{ OPEN_ACTION, OPEN },
 	{ "luksOpen", OPEN },
@@ -57,7 +61,7 @@ static const unsigned allowed[ARRAY_SIZE(upstream)] = {
 	[OPT_READONLY_ID] = OPEN,
 	[OPT_TEST_PASSPHRASE_ID] = OPEN,
 	[OPT_TRIES_ID] = OPEN,
-	[OPT_BATCH_MODE_ID] = FORMAT | OPEN | ADD,
+	[OPT_BATCH_MODE_ID] = KEY_INPUT,
 	[OPT_CIPHER_ID] = FORMAT,
 	[OPT_HASH_ID] = FORMAT,
 	[OPT_KEY_SIZE_ID] = FORMAT,
@@ -69,11 +73,11 @@ static const unsigned allowed[ARRAY_SIZE(upstream)] = {
 	[OPT_ALIGN_PAYLOAD_ID] = FORMAT,
 	[OPT_OFFSET_ID] = FORMAT,
 	[OPT_UUID_ID] = FORMAT,
-	[OPT_KEY_FILE_ID] = FORMAT | OPEN | ADD,
-	[OPT_KEYFILE_OFFSET_ID] = FORMAT | OPEN | ADD,
-	[OPT_KEYFILE_SIZE_ID] = FORMAT | OPEN | ADD,
-	[OPT_TIMEOUT_ID] = FORMAT | OPEN | ADD,
-	[OPT_VERIFY_PASSPHRASE_ID] = FORMAT | OPEN | ADD,
+	[OPT_KEY_FILE_ID] = KEY_INPUT,
+	[OPT_KEYFILE_OFFSET_ID] = KEY_INPUT,
+	[OPT_KEYFILE_SIZE_ID] = KEY_INPUT,
+	[OPT_TIMEOUT_ID] = KEY_INPUT,
+	[OPT_VERIFY_PASSPHRASE_ID] = KEY_INPUT,
 	[OPT_DEBUG_ID] = UINT_MAX,
 	[OPT_VERBOSE_ID] = UINT_MAX,
 	[OPT_TYPE_ID] = UINT_MAX
@@ -100,6 +104,7 @@ static int parse(poptContext ctx)
 			     "\n  luksDump <file>\n  luksUUID <file>"
 			     "\n  open <file> <name>\n  open --test-passphrase <file>"
 			     "\n  luksAddKey <file> [new-keyfile]"
+			     "\n  luksRemoveKey <file> [keyfile]\n  luksKillSlot <file> <slot>"
 			     "\n  status <name>\n  close <name>");
 			return 0;
 		}
@@ -270,6 +275,68 @@ out:
 	return r;
 }
 
+/* A numbered deletion needs proof that a different slot still works. */
+static int verify_remaining(struct crypt_device *cd, int remove, const char *pass, size_t len)
+{
+	int i, r;
+
+	for (i = 0; i < crypt_keyslot_max(CRYPT_LUKS1); i++) {
+		if (i == remove || crypt_keyslot_status(cd, i) != CRYPT_SLOT_ACTIVE)
+			continue;
+		r = crypt_activate_by_passphrase(cd, NULL, i, pass, len, 0);
+		if (r != -EPERM || quit)
+			return r;
+	}
+	return -EPERM;
+}
+
+static int remove_key(struct crypt_device *cd, enum action action, const char *arg)
+{
+	const char *file = ARG_STR(OPT_KEY_FILE_ID), *prompt;
+	char *pass = NULL;
+	size_t len = 0;
+	int r, slot = CRYPT_ANY_SLOT;
+
+	if (action == KILL) {
+		if (!arg || strlen(arg) != 1 || *arg < '0' || *arg > '7')
+			return -EINVAL;
+		slot = *arg - '0';
+		if (crypt_keyslot_status(cd, slot) < CRYPT_SLOT_ACTIVE)
+			return -EINVAL;
+		prompt = "Enter a remaining passphrase: ";
+	} else {
+		if (arg && file)
+			return -EINVAL;
+		file = arg ?: file;
+		prompt = "Enter passphrase to remove: ";
+	}
+
+	if (slot == CRYPT_ANY_SLOT || crypt_keyslot_status(cd, slot) != CRYPT_SLOT_ACTIVE_LAST) {
+		set_int_handler(0);
+		r = read_secret(cd, file, prompt, false, ARG_UINT64(OPT_KEYFILE_OFFSET_ID),
+				ARG_UINT32(OPT_KEYFILE_SIZE_ID), &pass, &len);
+		if (!r && slot == CRYPT_ANY_SLOT)
+			r = slot = crypt_activate_by_passphrase(cd, NULL, slot, pass, len, 0);
+		else if (!r)
+			r = verify_remaining(cd, slot, pass, len);
+		crypt_safe_free(pass);
+		if (quit)
+			return -EINTR;
+		if (r < 0)
+			return r;
+		tools_keyslot_msg(r, UNLOCKED);
+	}
+	if (crypt_keyslot_status(cd, slot) == CRYPT_SLOT_ACTIVE_LAST) {
+		log_err("Refusing to erase the last active keyslot.");
+		return -EPERM;
+	}
+	set_int_block(1);
+	r = crypt_keyslot_destroy(cd, slot);
+	if (!r)
+		tools_keyslot_msg(slot, REMOVED);
+	return r;
+}
+
 static int open_file(struct crypt_device *cd, const char *name)
 {
 	const char *file = ARG_STR(OPT_KEY_FILE_ID);
@@ -362,7 +429,7 @@ static int run(poptContext ctx)
 	for (i = 0; i < ARRAY_SIZE(commands); i++)
 		if (!strcmp(args[0], commands[i].name))
 			action = commands[i].action;
-	if (!action || (args[2] && ((action != FORMAT && action != OPEN && action != ADD) || args[3])) ||
+	if (!action || (args[2] && (!(action & KEY_INPUT) || args[3])) ||
 	    (action == OPEN && (!!args[2] == ARG_SET(OPT_TEST_PASSPHRASE_ID))) ||
 	    ARG_INT32(OPT_NEW_KEY_SLOT_ID) >= crypt_keyslot_max(CRYPT_LUKS1) ||
 	    ARG_INT32(OPT_KEY_SLOT_ID) >= crypt_keyslot_max(CRYPT_LUKS1))
@@ -390,7 +457,7 @@ static int run(poptContext ctx)
 		goto out;
 	}
 	r = crypt_init(&cd, args[1]);
-	if (!r && (action == FORMAT || action == OPEN || action == ADD) &&
+	if (!r && (action & KEY_INPUT) &&
 	    mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
 		r = -errno;
 	if (!r && action == FORMAT) {
@@ -398,6 +465,8 @@ static int run(poptContext ctx)
 		r = format_file(cd, args[2]);
 	} else if (!r)
 		r = crypt_load(cd, action == IS_LUKS ? NULL : CRYPT_LUKS1, NULL);
+	if (!r && (action == REMOVE || action == KILL))
+		r = remove_key(cd, action, args[2]);
 	if (!r && action == ADD)
 		r = add_key(cd, args[2]);
 	if (!r && action == OPEN)
