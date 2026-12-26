@@ -6546,57 +6546,12 @@ crypt_status_info crypt_status(struct crypt_device *cd, const char *name)
 	return CRYPT_INACTIVE;
 }
 
-static int _luks_dump(struct crypt_device *cd)
-{
-	int i;
-
-	log_std(cd, "LUKS header information for %s\n\n", mdata_device_path(cd));
-	log_std(cd, "Version:       \t%" PRIu16 "\n", cd->u.luks1.hdr.version);
-	log_std(cd, "Cipher name:   \t%s\n", cd->u.luks1.hdr.cipherName);
-	log_std(cd, "Cipher mode:   \t%s\n", cd->u.luks1.hdr.cipherMode);
-	log_std(cd, "Hash spec:     \t%s\n", cd->u.luks1.hdr.hashSpec);
-	log_std(cd, "Payload offset:\t%" PRIu32 "\n", cd->u.luks1.hdr.payloadOffset);
-	log_std(cd, "MK bits:       \t%" PRIu32 "\n", cd->u.luks1.hdr.keyBytes * 8);
-	log_std(cd, "MK digest:     \t");
-	crypt_log_hex(cd, cd->u.luks1.hdr.mkDigest, LUKS_DIGESTSIZE, " ", 0, NULL);
-	log_std(cd, "\n");
-	log_std(cd, "MK salt:       \t");
-	crypt_log_hex(cd, cd->u.luks1.hdr.mkDigestSalt, LUKS_SALTSIZE/2, " ", 0, NULL);
-	log_std(cd, "\n               \t");
-	crypt_log_hex(cd, cd->u.luks1.hdr.mkDigestSalt+LUKS_SALTSIZE/2, LUKS_SALTSIZE/2, " ", 0, NULL);
-	log_std(cd, "\n");
-	log_std(cd, "MK iterations: \t%" PRIu32 "\n", cd->u.luks1.hdr.mkDigestIterations);
-	log_std(cd, "UUID:          \t%s\n\n", cd->u.luks1.hdr.uuid);
-	for(i = 0; i < LUKS_NUMKEYS; i++) {
-		if(cd->u.luks1.hdr.keyblock[i].active == LUKS_KEY_ENABLED) {
-			log_std(cd, "Key Slot %d: ENABLED\n",i);
-			log_std(cd, "\tIterations:         \t%" PRIu32 "\n",
-				cd->u.luks1.hdr.keyblock[i].passwordIterations);
-			log_std(cd, "\tSalt:               \t");
-			crypt_log_hex(cd, cd->u.luks1.hdr.keyblock[i].passwordSalt,
-				 LUKS_SALTSIZE/2, " ", 0, NULL);
-			log_std(cd, "\n\t                      \t");
-			crypt_log_hex(cd, cd->u.luks1.hdr.keyblock[i].passwordSalt +
-				 LUKS_SALTSIZE/2, LUKS_SALTSIZE/2, " ", 0, NULL);
-			log_std(cd, "\n");
-
-			log_std(cd, "\tKey material offset:\t%" PRIu32 "\n",
-				cd->u.luks1.hdr.keyblock[i].keyMaterialOffset);
-			log_std(cd, "\tAF stripes:            \t%" PRIu32 "\n",
-				cd->u.luks1.hdr.keyblock[i].stripes);
-		}
-		else
-			log_std(cd, "Key Slot %d: DISABLED\n", i);
-	}
-	return 0;
-}
-
 int crypt_dump(struct crypt_device *cd)
 {
 	if (!cd)
 		return -EINVAL;
 	if (isLUKS1(cd->type))
-		return _luks_dump(cd);
+		return LUKS_dump(cd, &cd->u.luks1.hdr);
 	else if (isLUKS2(cd->type))
 		return LUKS2_hdr_dump(cd, &cd->u.luks2.hdr);
 	else if (isVERITY(cd->type))
