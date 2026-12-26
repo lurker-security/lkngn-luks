@@ -56,6 +56,7 @@ uint64_t crypt_getphysmemory_kb(void)
 
 uint64_t crypt_getphysmemoryfree_kb(void)
 {
+#ifdef _SC_AVPHYS_PAGES
 	long pagesize, phys_pages;
 	uint64_t phys_memoryfree_kb, page_size_kb;
 
@@ -74,6 +75,10 @@ uint64_t crypt_getphysmemoryfree_kb(void)
 
 	/* coverity[return_overflow:FALSE] */
 	return phys_memoryfree_kb;
+#else
+	/* sysconf has no portable query for available memory. */
+	return 0;
+#endif
 }
 
 bool crypt_swapavailable(void)
