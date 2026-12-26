@@ -66,6 +66,7 @@ check-root: all
 	cmp -s cryptsetup-vnd ${LIBEXECDIR}/cryptsetup-vnd || \
 		{ echo "Install the matching helper with make install-helper first." >&2; exit 1; }
 	sh test-compat.sh
+	sh test-ffs.sh
 
 clean:
 	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload
