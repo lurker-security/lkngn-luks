@@ -10,6 +10,7 @@
 #include <err.h>
 #include "cryptsetup.h"
 #include "cryptsetup_args.h"
+#include "mapping.h"
 
 struct tools_arg tool_core_args[] = {
 	{ 0 },
@@ -26,13 +27,16 @@ static const struct poptOption upstream[] = {
 };
 
 enum action {
-	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8
+	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8, STATUS = 16, CLOSE = 32
 };
 
 static const struct {
 	const char *name;
 	enum action action;
 } commands[] = {
+	{ STATUS_ACTION, STATUS },
+	{ CLOSE_ACTION, CLOSE },
+	{ "luksClose", CLOSE },
 	{ FORMAT_ACTION, FORMAT },
 	{ ISLUKS_ACTION, IS_LUKS },
 	{ LUKSDUMP_ACTION, DUMP },
@@ -80,7 +84,9 @@ static int parse(poptContext ctx)
 
 		if (id == (int)ARRAY_SIZE(upstream)) {
 			poptPrintHelp(ctx, stdout, 0);
-			puts("\nActions\n  luksFormat <file> [keyfile]\n  isLuks <file>\n  luksDump <file>\n  luksUUID <file>");
+			puts("\nActions\n  luksFormat <file> [keyfile]\n  isLuks <file>"
+			     "\n  luksDump <file>\n  luksUUID <file>"
+			     "\n  status <name>\n  close <name>");
 			return 0;
 		}
 		if (id == (int)ARRAY_SIZE(upstream) + 1) {
@@ -196,6 +202,32 @@ out:
 	return r;
 }
 
+static int status_mapping(const char *name)
+{
+	struct mapping_info info;
+	bool busy;
+	int unit, r;
+
+	r = mapping_query(name, &info, &unit, &busy);
+	if (r == -ENODEV)
+		printf("%s is inactive.\n", name);
+	if (r < 0)
+		return r;
+	printf("%s is active%s.\n", info.name, busy ? " and is in use" : "");
+	printf("  type:     LUKS1\n  cipher:   %s-%s\n  keysize:  %u bits\n",
+	       info.cipher, info.mode, info.key_bytes * 8);
+	printf("  device:   " VND_BLOCK "\n  raw:      " VND_RAW "\n", unit, unit);
+	printf("  file:     %s\n  uuid:     %s\n", info.path, info.uuid);
+	printf("  sector size: %d\n  offset:   %" PRId64 " sectors\n  size:     %" PRId64 " sectors\n",
+	       SECTOR_SIZE, (int64_t)info.start / SECTOR_SIZE, (int64_t)info.size / SECTOR_SIZE);
+	printf("  mode:     %s\n", info.flags & CRYPT_ACTIVATE_READONLY ? "read-only" : "read/write");
+	if (info.io_error)
+		printf("  I/O error: %s\n", strerror(info.io_error));
+	if (info.sync_error)
+		printf("  sync error: %s\n", strerror(info.sync_error));
+	return 0;
+}
+
 static int run(poptContext ctx)
 {
 	struct crypt_device *cd = NULL;
@@ -224,6 +256,17 @@ static int run(poptContext ctx)
 	if (log_params.debug)
 		crypt_set_debug_level(CRYPT_DEBUG_ALL);
 	crypt_set_log_callback(NULL, action == IS_LUKS ? quiet_log : tool_log, &log_params);
+	if (action == STATUS) {
+		r = status_mapping(args[1]);
+		goto out;
+	}
+	if (action == CLOSE) {
+		set_int_block(1);
+		r = crypt_deactivate(NULL, args[1]);
+		if (r == -ENODEV)
+			log_err("%s is inactive.", args[1]);
+		goto out;
+	}
 	r = crypt_init(&cd, args[1]);
 	if (!r && action == FORMAT) {
 		if (mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
@@ -238,7 +281,8 @@ static int run(poptContext ctx)
 		r = crypt_dump(cd);
 	if (!r && action == UUID)
 		puts(crypt_get_uuid(cd));
-	if (r < 0)
+out:
+	if (r < 0 && !((action == STATUS || action == CLOSE) && r == -ENODEV))
 		log_err("%s: %s", args[0], strerror(-r));
 	crypt_free(cd);
 	show_status(r);
@@ -273,7 +317,7 @@ int main(int argc, const char **argv)
 	ctx = poptGetContext(PACKAGE_NAME, argc, argv, options, 0);
 	if (!ctx)
 		errx(1, "Cannot initialize option parser");
-	poptSetOtherOptionHelp(ctx, "[options] <action> <file>");
+	poptSetOtherOptionHelp(ctx, "[options] <action> <file|name>");
 	r = parse(ctx);
 	if (r > 0)
 		r = run(ctx);
