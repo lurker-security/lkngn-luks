@@ -53,3 +53,24 @@ for second in alias copy; do
 	test "$(sha256 -q "$tmp/copy")" = "$before"
 done
 echo "Concurrent opens, hard links, competing metadata edits and concurrent closes passed"
+
+dd if=/dev/urandom of="$tmp/source" bs=1m count=4 2>/dev/null
+open_image -d "$key" "$image"
+newfs -O 2 "$raw" > "$tmp/newfs"
+mount -t ffs -o nodev,nosuid "$dev" "$mnt"
+./test-sync "$tmp/source" "$mnt/output" &
+pid=$!
+for i in 1 2 3 4; do
+	"$crypt" status "$name" | grep -q 'in use'
+done
+wait "$pid"
+cmp "$tmp/source" "$mnt/output"
+umount "$mnt"
+close_image
+open_image -r -d "$key" "$image"
+fsck_ffs -fn "$raw" > "$tmp/fsck" 2>&1
+mount -t ffs -o ro,nodev,nosuid "$dev" "$mnt"
+cmp "$tmp/source" "$mnt/output"
+umount "$mnt"
+close_image
+echo "Four interleaved 4 KiB writers, concurrent fsync and readback passed"

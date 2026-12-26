@@ -7,3 +7,4 @@ libcryptsetup.so.*
 test-api
 test-payload
 cryptsetup-vnd
+test-sync
