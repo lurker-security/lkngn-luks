@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The storage tests are opt-in and use only scratch files and providers.
+set -eu
+umask 077
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+export LC_ALL=C
+
+usage()
+{
+	echo "Usage: $0 /path/to/cryptsetup [--quick] [--exfat] [--large]" >&2
+	exit 1
+}
+
+[ "$#" -ge 1 ] || usage
+cryptsetup=$(realpath "$1")
+shift
+quick=
+filesystems="ufs2 ufs1"
+large=no
+for opt in "$@"; do
+	case "$opt" in
+		--quick) quick=--quick ;;
+		--exfat) filesystems="ufs2 ufs1 exfat" ;;
+		--large) large=yes ;;
+		*) usage ;;
+	esac
+done
+
+[ "$(uname -s)" = FreeBSD ] && [ "$(id -u)" -eq 0 ] || {
+	echo "Run the integration suite as root on FreeBSD." >&2
+	exit 1
+}
+"$cryptsetup" --version | grep 'GEOM_GATE LUKS1'
+cd "$(dirname "$0")"
+for suite in mappings md-devices resize write-errors recovery; do
+	"./$suite" "$cryptsetup"
+done
+./luks1-images "$cryptsetup" --activate
+for cipher in aes serpent twofish; do
+	for fs in $filesystems; do
+		./filesystems "$cryptsetup" "$cipher" "$fs" "$quick"
+	done
+done
+if [ "$large" = yes ]; then
+	./large "$cryptsetup"
+fi
+echo "FreeBSD LUKS1 integration tests passed"
