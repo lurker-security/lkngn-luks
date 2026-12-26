@@ -5,6 +5,33 @@ vectors_test = executable('vectors-test', '../crypto-vectors.c',
     include_directories: includes_lib)
 test('crypto-vectors', vectors_test)
 
+crypt_test = executable('unit-utils-crypt-test',
+    files('../unit-utils-crypt.c') + lib_utils_crypt_files,
+    link_with: libcryptsetup,
+    c_args: ['-DNO_CRYPTSETUP_PATH'],
+    include_directories: includes_lib)
+test('unit-utils-crypt', crypt_test)
+
+memory_test = executable('unit-safe-memory-test', '../unit-safe-memory.c',
+    dependencies: dependency('threads'),
+    link_with: libcryptsetup,
+    c_args: ['-DNO_CRYPTSETUP_PATH'],
+    include_directories: includes_lib)
+test('unit-safe-memory', memory_test)
+
+# FreeBSD installs bash under /usr/local, outside the generator's shebang.
+bash = find_program('bash', required: false)
+if bash.found() and not enable_static
+    symbols = custom_target('test-symbols-list.h',
+        output: 'test-symbols-list.h',
+        input: libcryptsetup_sym_path,
+        capture: true,
+        command: [bash, files('../generate-symbols-list'), '@INPUT@'])
+    symbols_test = executable('all-symbols-test', '../all-symbols-test.c', symbols,
+        dependencies: dl)
+    test('libcryptsetup-symbols', symbols_test, args: [libcryptsetup])
+endif
+
 info_test = executable('gate-info-test', 'info.c', '../../lib/freebsd/info.c',
     dependencies: uuid,
     link_with: libcrypto_backend,
