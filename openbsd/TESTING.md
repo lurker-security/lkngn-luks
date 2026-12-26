@@ -10,7 +10,8 @@ The worker interruption test needs exclusive use of FUSE for recovery.
 Start at the repository root. See `openbsd/README.md` for build dependencies.
 Install `exfat-fuse` to include exFAT. Use a private directory on local
 storage with at least 512 MiB available for the root tests. The geometry
-test uses a sparse file over 4 GiB. Unprivileged tests also use `/tmp`.
+test and the binary keyfile test use sparse files over 4 GiB. Unprivileged
+tests also use `/tmp`.
 
 ```sh
 set -eu

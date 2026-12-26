@@ -124,8 +124,9 @@ image component, detached headers and LUKS2 are unsupported.
 The terminal reader hides input, accepts up to 512 bytes and rejects
 incomplete lines and embedded NULs. With redirected stdin the default is one
 line. Use `-d -` for binary stdin, or `-d path` for a binary keyfile. Binary
-input includes NULs and trailing newlines. `--keyfile-offset` skips bytes and
-`--keyfile-size` requires the specified byte count. The corresponding
+input includes NULs and trailing newlines. Without a length, the default
+limit is 8 MiB. Larger inputs fail. Use `--keyfile-offset` to skip bytes
+and `--keyfile-size` to require an exact byte count. The corresponding
 `--new-keyfile`, `--new-keyfile-offset` and `--new-keyfile-size` options
 select a new credential. Keep keyfiles separate from the container and
 restrict their permissions. Empty new credentials are refused.
