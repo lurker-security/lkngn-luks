@@ -11,6 +11,7 @@
 #include "luks2/hw_opal/hw_opal.h"
 #include "../integrity/integrity.h"
 #include <ctype.h>
+#include <sys/stat.h>
 #include <uuid/uuid.h>
 
 struct interval {
