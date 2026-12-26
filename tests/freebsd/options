@@ -21,6 +21,12 @@ esac
 	--pbkdf pbkdf2 -h sha512 --sector-size 512 --iter-time 5000 image
 "$cryptsetup" --test-args luksOpen --key-file key -r image name
 "$cryptsetup" --test-args luksClose name
+"$cryptsetup" --test-args resize --size 81920 name
+"$cryptsetup" --test-args resize --device-size 64MiB name
+reject resize --device-size 513 name
+reject resize --size 4096 --device-size 8MiB name
+reject open --size 81920 image name
+reject open --device-size 64MiB image name
 reject luksFormat --type luks2 image
 reject luksFormat --sector-size 4096 image
 reject luksFormat --pbkdf argon2id image

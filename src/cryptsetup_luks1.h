@@ -6,7 +6,7 @@
 static bool action_supported(const char *name)
 {
 	static const char *const actions[] = {
-		OPEN_ACTION, CLOSE_ACTION, STATUS_ACTION, FORMAT_ACTION,
+		OPEN_ACTION, CLOSE_ACTION, STATUS_ACTION, FORMAT_ACTION, RESIZE_ACTION,
 		ISLUKS_ACTION, LUKSDUMP_ACTION, UUID_ACTION, REPAIR_ACTION,
 		ADDKEY_ACTION, REMOVEKEY_ACTION, CHANGEKEY_ACTION, KILLKEY_ACTION,
 		ERASE_ACTION, HEADERBACKUP_ACTION, HEADERRESTORE_ACTION,
@@ -39,6 +39,7 @@ static void luks1_filter_options(struct poptOption *options)
 		case OPT_ALIGN_PAYLOAD_ID:
 		case OPT_BATCH_MODE_ID:
 		case OPT_DEBUG_ID:
+		case OPT_DEVICE_SIZE_ID:
 		case OPT_DISABLE_BLKID_ID:
 		case OPT_DISABLE_KEYRING_ID:
 		case OPT_DUMP_MASTER_KEY_ID:
@@ -62,6 +63,7 @@ static void luks1_filter_options(struct poptOption *options)
 		case OPT_PBKDF_FORCE_ITERATIONS_ID:
 		case OPT_READONLY_ID:
 		case OPT_SECTOR_SIZE_ID:
+		case OPT_SIZE_ID:
 		case OPT_TEST_ARGS_ID:
 		case OPT_TEST_PASSPHRASE_ID:
 		case OPT_TIMEOUT_ID:
@@ -95,6 +97,8 @@ static void luks1_check_options(poptContext ctx, const char *action, const char 
 		usage(ctx, EXIT_FAILURE, _("LUKS1 requires 512-byte sectors."), action);
 	if (ARG_SET(OPT_PBKDF_ID) && strcasecmp(ARG_STR(OPT_PBKDF_ID), CRYPT_KDF_PBKDF2))
 		usage(ctx, EXIT_FAILURE, _("LUKS1 requires PBKDF2."), action);
+	if ((ARG_SET(OPT_SIZE_ID) || ARG_SET(OPT_DEVICE_SIZE_ID)) && strcmp(action, RESIZE_ACTION))
+		usage(ctx, EXIT_FAILURE, _("LUKS1 device size options require resize."), action);
 }
 
 static void luks1_print_defaults(void)

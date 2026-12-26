@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+. "$(dirname "$0")/gate-common.sh"
+
+check_size()
+{
+	[ "$(diskinfo "$dev" | awk '{print $4}')" = "$1" ] || fail "Expected $1 sectors"
+}
+
+printf 'resize test' >"$tmp/key"
+truncate -s 32M "$image"
+"$cryptsetup" -q luksFormat --offset 4096 --pbkdf-force-iterations 1000 "$image" "$tmp/key"
+gate_open -d "$tmp/key"
+check_size 61440
+newfs -O 2 "$dev" >"$tmp/newfs"
+mount -t ufs "$dev" "$mnt"
+mounted=yes
+dd if=/dev/urandom of="$mnt/before" bs=1m count=2 status=none
+before=$(sha256 -q "$mnt/before")
+unmount_test
+
+truncate -s 96M "$image"
+check_size 61440
+"$cryptsetup" resize --size 81920 "$name"
+check_size 81920
+"$cryptsetup" resize --device-size 64MiB "$name"
+check_size 131072
+if "$cryptsetup" resize --size 81920 "$name"; then fail "Accepted shrink"; fi
+if "$cryptsetup" resize --device-size 96MiB "$name"; then fail "Ignored payload offset"; fi
+check_size 131072
+"$cryptsetup" resize "$name"
+check_size 192512
+"$cryptsetup" resize "$name"
+growfs -y "$dev" >"$tmp/growfs"
+mount -t ufs "$dev" "$mnt"
+mounted=yes
+dd if=/dev/urandom of="$mnt/after" bs=1m count=64 status=none
+after=$(sha256 -q "$mnt/after")
+unmount_test
+gate_close
+
+gate_open -rd "$tmp/key"
+check_size 192512
+mount -t ufs -o ro "$dev" "$mnt"
+mounted=yes
+[ "$(sha256 -q "$mnt/before")" = "$before" ]
+[ "$(sha256 -q "$mnt/after")" = "$after" ]
+unmount_test
+gate_close
+echo "Verified active mapping growth, UFS2 growfs and read-only persistence"
