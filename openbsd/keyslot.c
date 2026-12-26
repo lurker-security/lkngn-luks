@@ -2,6 +2,7 @@
 /* LUKS1 passphrase and volume key operations. */
 
 #include <errno.h>
+#include <strings.h>
 #include "context.h"
 
 int unlock_slot(struct crypt_device *cd, int slot, const char *pass, size_t len,
@@ -52,4 +53,72 @@ int crypt_volume_key_verify(struct crypt_device *cd, const char *key, size_t siz
 	r = LUKS_verify_volume_key(&cd->hdr, vk);
 	crypt_free_volume_key(vk);
 	return r;
+}
+
+/* LUKS_set_key writes and syncs AF material before publishing the slot.
+ * Keep changes local until both writes succeed and the header is re-read. */
+static int set_slot(struct crypt_device *cd, int slot, struct volume_key *vk,
+		    const char *pass, size_t len)
+{
+	struct luks_phdr hdr = cd->hdr;
+	int r;
+
+	if (!pass || !vk || !cd->pbkdf.hash ||
+	    strcmp(cd->pbkdf.type, CRYPT_KDF_PBKDF2) ||
+	    strcasecmp(cd->pbkdf.hash, hdr.hashSpec))
+		return -EINVAL;
+	if (slot == CRYPT_ANY_SLOT) {
+		slot = LUKS_keyslot_find_empty(&hdr);
+		if (slot < 0)
+			return -ENOSPC;
+	}
+	if (slot < 0 || slot >= LUKS_NUMKEYS)
+		return -EINVAL;
+	if (LUKS_keyslot_info(&hdr, slot) != CRYPT_SLOT_INACTIVE)
+		return -EEXIST;
+
+	r = LUKS_set_key(slot, pass, len, &hdr, vk, cd);
+	if (!r)
+		cd->hdr = hdr;
+	crypt_safe_memzero(&hdr, sizeof(hdr));
+	return r < 0 ? r : slot;
+}
+
+int crypt_keyslot_add_by_volume_key(struct crypt_device *cd, int slot,
+	const char *key, size_t size, const char *pass, size_t len)
+{
+	struct volume_key *vk = NULL;
+	int r;
+
+	if (!crypt_get_type(cd) || (!key && !cd->volume_key) ||
+	    (key && size != cd->hdr.keyBytes))
+		return -EINVAL;
+	r = lock_header(cd, O_RDWR, LOCK_EX);
+	if (r < 0)
+		return r;
+	if (key) {
+		vk = crypt_alloc_volume_key(size, key);
+		r = vk ? LUKS_verify_volume_key(&cd->hdr, vk) : -ENOMEM;
+	}
+	if (!r)
+		r = set_slot(cd, slot, key ? vk : cd->volume_key, pass, len);
+	crypt_free_volume_key(vk);
+	return container_release(cd->dev, r);
+}
+
+int crypt_keyslot_add_by_passphrase(struct crypt_device *cd, int slot,
+	const char *pass, size_t len, const char *new_pass, size_t new_len)
+{
+	struct volume_key *vk = NULL;
+	int r;
+
+	r = lock_header(cd, O_RDWR, LOCK_EX);
+	if (r < 0)
+		return r;
+	if (LUKS_keyslot_active_count(&cd->hdr))
+		r = unlock_slot(cd, CRYPT_ANY_SLOT, pass, len, &vk);
+	if (r >= 0)
+		r = set_slot(cd, slot, vk ? vk : cd->volume_key, new_pass, new_len);
+	crypt_free_volume_key(vk);
+	return container_release(cd->dev, r);
 }

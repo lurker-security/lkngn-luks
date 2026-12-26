@@ -56,6 +56,35 @@ static void check_header(const char *image, const char *keyfile)
 	crypt_free(cd);
 }
 
+static void check_slots(struct crypt_device *cd, const char *image)
+{
+	const char first[] = { 'a', 0, 'b', '\n' };
+	const char second[] = { 0, 'c', (char)0xf1 };
+	struct crypt_device *stale;
+	char key[64];
+	size_t n = sizeof(key);
+
+	assert(!crypt_init(&stale, image));
+	assert(!crypt_load(stale, NULL, NULL));
+	assert(crypt_keyslot_add_by_volume_key(cd, 8, NULL, 0, first, sizeof(first)) == -EINVAL);
+	assert(crypt_keyslot_add_by_volume_key(cd, CRYPT_ANY_SLOT, NULL, 0,
+					       first, sizeof(first)) == 0);
+	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_ACTIVE_LAST);
+	assert(crypt_keyslot_add_by_volume_key(cd, 0, NULL, 0, first, sizeof(first)) == -EEXIST);
+	assert(crypt_volume_key_get(stale, 0, key, &n, first, sizeof(first)) == -ESTALE);
+	crypt_free(stale);
+	assert(crypt_keyslot_add_by_passphrase(cd, 7, first, 1, second, sizeof(second)) == -EPERM);
+	assert(crypt_keyslot_add_by_passphrase(cd, 7, first, sizeof(first),
+					       second, sizeof(second)) == 7);
+	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_ACTIVE);
+	assert(!crypt_load(cd, NULL, NULL));
+	assert(crypt_volume_key_get(cd, 0, key, &n, first, sizeof(first)) == 0);
+	assert(crypt_volume_key_get(cd, CRYPT_ANY_SLOT, key, &n, second, sizeof(second)) == 7);
+	assert(crypt_volume_key_get(cd, 0, key, &n, second, sizeof(second)) == -EPERM);
+	crypt_safe_memzero(key, sizeof(key));
+	puts("Binary passphrases and independent keyslots passed");
+}
+
 static void check_format(void)
 {
 	char image[] = "/tmp/cryptsetup-format.XXXXXXXX";
@@ -83,6 +112,7 @@ static void check_format(void)
 			     NULL, NULL, 64, NULL));
 	assert(crypt_get_data_offset(cd) == 4096);
 	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_INACTIVE);
+	check_slots(cd, image);
 	crypt_free(cd);
 	assert(!crypt_init(&cd, image));
 	assert(!crypt_load(cd, NULL, NULL));
