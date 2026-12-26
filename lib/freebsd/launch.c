@@ -5,7 +5,9 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdio.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -54,6 +56,35 @@ out:
 	return -r;
 }
 
+/* GEOM creates the devfs node asynchronously. Restrict its default group
+ * access before reporting a successful activation. */
+static int publish(int socket, const char *provider)
+{
+	const char ready = 1;
+	char path[PATH_MAX];
+	struct stat st;
+	ssize_t n;
+	int i;
+
+	snprintf(path, sizeof(path), "/dev/%s", provider);
+	for (i = 0; i < 2000; i++) {
+		if (!lstat(path, &st)) {
+			if (!S_ISCHR(st.st_mode) || st.st_uid != 0)
+				return -ENODEV;
+			if (lchmod(path, 0600))
+				return -errno;
+			do {
+				n = send(socket, &ready, sizeof(ready), MSG_NOSIGNAL);
+			} while (n < 0 && errno == EINTR);
+			return n == sizeof(ready) ? 0 : (n < 0 ? -errno : -EIO);
+		}
+		if (errno != ENOENT)
+			return -errno;
+		usleep(1000);
+	}
+	return -ETIMEDOUT;
+}
+
 int gate_launch(int fd, const struct gate_start *start)
 {
 	int ipc[2], r, status;
@@ -83,6 +114,8 @@ int gate_launch(int fd, const struct gate_start *start)
 	} while (n < 0 && errno == EINTR);
 	if (n != sizeof(r))
 		r = n < 0 ? -errno : -EIO;
+	else if (!r)
+		r = publish(ipc[0], start->map.name);
 out:
 	close(ipc[0]);
 	return r;

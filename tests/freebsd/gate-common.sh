@@ -28,6 +28,7 @@ gate_open()
 	"$cryptsetup" open "$@" "$image" "$name"
 	active=yes
 	[ -c "$dev" ] || fail "Missing provider $dev"
+	[ "$(stat -f '%u:%Lp' "$dev")" = 0:600 ] || fail "Unexpected permissions on $dev"
 }
 
 gate_close()

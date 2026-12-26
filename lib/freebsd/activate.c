@@ -8,18 +8,14 @@
 #include "device.h"
 #include "gate.h"
 
-static int start_mapping(struct crypt_device *cd, const char *name, int ctl,
+static int start_mapping(struct crypt_device *cd, const char *name,
 			 struct crypt_dm_active_device *dmd, struct gate_start *start)
 {
 	struct dm_target *t = &dmd->segment;
 	struct gate_mapping *map = &start->map;
-	struct g_gate_ctl_destroy destroy = {
-		.gctl_version = G_GATE_VERSION,
-		.gctl_unit = G_GATE_NAME_GIVEN
-	};
 	char path[PATH_MAX];
 	struct stat st;
-	int fd, i, r;
+	int fd, r;
 
 	r = gate_name(name, map->name);
 	if (r)
@@ -49,20 +45,7 @@ static int start_mapping(struct crypt_device *cd, const char *name, int ctl,
 	r = gate_launch(fd, start);
 	crypt_safe_memzero(start->key, sizeof(start->key));
 	close(fd);
-	if (r)
-		return r;
-
-	/* GEOM creates the devfs node asynchronously. Do not return success
-	 * until the next command can actually use the device. */
-	for (i = 0; i < 200; i++) {
-		if (!lstat(path, &st) && S_ISCHR(st.st_mode))
-			return 0;
-		usleep(10000);
-	}
-	strlcpy(destroy.gctl_name, map->name, sizeof(destroy.gctl_name));
-	if (ioctl(ctl, G_GATE_CMD_DESTROY, &destroy))
-		log_err(cd, _("Failed to remove unavailable provider %s."), path);
-	return -ETIMEDOUT;
+	return r;
 }
 
 int dm_create_device(struct crypt_device *cd, const char *name, const char *type,
@@ -85,7 +68,7 @@ int dm_create_device(struct crypt_device *cd, const char *name, const char *type
 	if (ctl < 0)
 		return ctl;
 	start = crypt_safe_alloc(sizeof(*start));
-	r = start ? start_mapping(cd, name, ctl, dmd, start) : -ENOMEM;
+	r = start ? start_mapping(cd, name, dmd, start) : -ENOMEM;
 	crypt_safe_free(start);
 	close(ctl);
 	if (r < 0)

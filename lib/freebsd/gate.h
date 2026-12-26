@@ -29,7 +29,7 @@ struct gate_mapping {
 /* Private socketpair protocol between libcryptsetup and its installed worker. */
 #define GATE_CONTROL_FD 3
 #define GATE_BACKING_FD 4
-#define GATE_PROTOCOL 1
+#define GATE_PROTOCOL 2
 struct gate_start {
 	uint32_t version;
 	struct gate_mapping map;

@@ -119,6 +119,11 @@ static int confine(int ctl, int mdctl, const struct gate_io *io)
 	return 0;
 }
 
+static void wake_start(int sig)
+{
+	/* Interrupt G_GATE_CMD_START so an idle worker checks its socket. */
+}
+
 static int serve(int ctl, int unit, struct gate_io *io, void *buffer)
 {
 	struct g_gate_ctl_io bio = {
@@ -126,9 +131,27 @@ static int serve(int ctl, int unit, struct gate_io *io, void *buffer)
 		.gctl_unit = unit,
 		.gctl_data = buffer
 	};
+	bool published = false;
+	char ready;
+	ssize_t n;
 	int r;
 
 	for (;;) {
+		/* GEOM may taste the device before devfs publishes it. Answer
+		 * those reads while the opener waits for the device node. */
+		if (!published) {
+			do {
+				n = recv(GATE_CONTROL_FD, &ready, sizeof(ready), MSG_DONTWAIT);
+			} while (n < 0 && errno == EINTR);
+			if (n == sizeof(ready) && ready == 1) {
+				published = true;
+				alarm(0);
+				close(GATE_CONTROL_FD);
+			} else if (n < 0 && errno == EAGAIN)
+				alarm(1);
+			else
+				return -EPIPE;
+		}
 		bio.gctl_length = io->capacity;
 		bio.gctl_error = 0;
 		if (ioctl(ctl, G_GATE_CMD_START, &bio)) {
@@ -166,6 +189,7 @@ int main(void)
 	struct gate_io io = { .fd = GATE_BACKING_FD, .file_fd = -1 };
 	struct gate_md md = {};
 	struct gate_start start;
+	struct sigaction wake = { .sa_handler = wake_start };
 	void *buffer = NULL;
 	int ctl = -1, mdctl = -1, r;
 	ssize_t n;
@@ -174,6 +198,8 @@ int main(void)
 		return EXIT_FAILURE;
 	signal(SIGXFSZ, SIG_IGN);
 	signal(SIGHUP, SIG_IGN);
+	if (sigaction(SIGALRM, &wake, NULL))
+		return EXIT_FAILURE;
 
 	r = protect_memory();
 	if (!r)
@@ -212,16 +238,14 @@ int main(void)
 		r = -errno;
 
 report:
-	n = send(GATE_CONTROL_FD, &r, sizeof(r), MSG_NOSIGNAL);
-	close(GATE_CONTROL_FD);
+	do {
+		n = send(GATE_CONTROL_FD, &r, sizeof(r), MSG_NOSIGNAL);
+	} while (n < 0 && errno == EINTR);
 	if (!r) {
 		destroy.gctl_unit = create.gctl_unit;
-		if (n != sizeof(r)) {
-			/* The opener went away before receiving the provider. */
-			destroy.gctl_force = 1;
-			r = -EPIPE;
-		} else
-			r = serve(ctl, create.gctl_unit, &io, buffer);
+		r = n == sizeof(r) ? serve(ctl, create.gctl_unit, &io, buffer) : -EPIPE;
+		/* An interrupted opener never published this mapping. */
+		destroy.gctl_force = r == -EPIPE;
 		if (r)
 			ioctl(ctl, G_GATE_CMD_DESTROY, &destroy);
 		if (gate_io_sync(&io))
