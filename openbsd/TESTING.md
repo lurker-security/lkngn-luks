@@ -54,7 +54,7 @@ sudo sh test-vnd-limit.sh
 | `test-exfat.sh` | Optional exFAT creation, writing, filesystem check, busy close and unchanged ciphertext after read-only use with all three ciphers. |
 | `test-disconnect.sh` | Loss of a worker on an unmounted disk, protection of a second live disk and cleanup with an explicit synchronization warning. |
 | `test-defaults.sh` | Installed CLI, independently decoded LUKS1 defaults, an 8 MiB file and a read-only FFSv2 reopen. |
-| `test-tree.sh` | A 258 MiB container, 2,048 small files, one 128 MiB file, links and sparse data. Check an `mtree` SHA-256 manifest and unchanged encrypted payload across key rotation. |
+| `test-tree.sh` | A 258 MiB container, 2,048 small files, one 128 MiB file, links and sparse data. Check an `mtree` SHA-256 manifest, an unchanged payload after rotation and full recovery from the saved header. |
 
 ## Interpreting results
 

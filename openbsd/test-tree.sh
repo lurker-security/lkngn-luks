@@ -78,6 +78,16 @@ done
 umount "$mnt"
 close_image
 before=$(sha256 -q "$image")
+
+# Exercise actual file recovery after losing the inline header and all slots.
+"$crypt" luksHeaderBackup "$image" --header-backup-file "$tmp/saved"
+"$crypt" open --test-passphrase -S 0 -d "$tmp/next" "$tmp/saved"
+dd if=/dev/zero of="$image" bs=1m count=2 conv=notrunc 2>/dev/null
+expect_error 1 "$crypt" isLuks "$image"
+"$crypt" -q luksHeaderRestore "$image" --header-backup-file "$tmp/saved"
+test "$(sha256 -q "$image")" = "$before"
+echo 'Restoration of the rotated header reproduced the original image checksum'
+
 open_image -r -d "$tmp/next" "$image"
 fsck_ffs -fn "$raw" > "$tmp/fsck" 2>&1
 mount -t ffs -o ro,nodev,nosuid "$dev" "$mnt"
