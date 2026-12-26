@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -21,8 +22,20 @@ int mapping_paths(struct mapping_paths *paths, const char *name)
 		return -EINVAL;
 	if (strlen(name) >= MAPPING_NAME_LEN)
 		return -ENAMETOOLONG;
+	snprintf(paths->base, sizeof(paths->base), "%s/%s", MAPPING_ROOT, name);
+	return 0;
+}
+
+/* VNDIOCGET cannot report its backing path after a FUSE worker dies.
+ * Retain the unit in the kernel mount table even in that case. */
+int mapping_set_unit(struct mapping_paths *paths, int unit)
+{
+	int n;
+
 	_Static_assert(sizeof(paths->dir) <= MNAMELEN, "mount path must fit statfs");
-	snprintf(paths->dir, sizeof(paths->dir), "%s/%s", MAPPING_ROOT, name);
+	n = snprintf(paths->dir, sizeof(paths->dir), "%s/%d", paths->base, unit);
+	if (n < 0 || (size_t)n >= sizeof(paths->dir))
+		return -ENAMETOOLONG;
 	snprintf(paths->disk, sizeof(paths->disk), "%s/disk", paths->dir);
 	snprintf(paths->info, sizeof(paths->info), "%s/info", paths->dir);
 	return 0;
@@ -51,6 +64,29 @@ int mapping_lock(void)
 		return fd;
 	close(fd);
 	return -error;
+}
+
+/* Called with the namespace lock held. Reject ambiguous mount points. */
+int mapping_lookup(struct mapping_paths *paths)
+{
+	struct statfs *mounts;
+	const char *err, *path;
+	size_t len = strlen(paths->base);
+	int i, unit = -ENODEV, count = getmntinfo(&mounts, MNT_NOWAIT);
+
+	if (!count)
+		return -EIO;
+	for (i = 0; i < count; i++) {
+		path = mounts[i].f_mntonname;
+		if (strncmp(path, paths->base, len) || path[len] != '/')
+			continue;
+		if (unit >= 0 || strcmp(mounts[i].f_fstypename, MOUNT_FUSEFS))
+			return -EBUSY;
+		unit = strtonum(path + len + 1, 0, INT_MAX, &err);
+		if (err || mapping_set_unit(paths, unit) || strcmp(path, paths->dir))
+			return -ESTALE;
+	}
+	return unit;
 }
 
 int mapping_mounted(const struct mapping_paths *paths)
@@ -89,7 +125,7 @@ int mapping_read(const struct mapping_paths *paths, struct mapping_info *info)
 	    info->name[sizeof(info->name) - 1] || info->path[sizeof(info->path) - 1] ||
 	    info->cipher[sizeof(info->cipher) - 1] || info->mode[sizeof(info->mode) - 1] ||
 	    info->uuid[sizeof(info->uuid) - 1] || mapping_paths(&check, info->name) ||
-	    strcmp(paths->dir, check.dir))
+	    strcmp(paths->base, check.base))
 		return -EPROTO;
 	return 0;
 }
@@ -105,10 +141,12 @@ int mapping_query(const char *name, struct mapping_info *info, int *unit, bool *
 	lock = mapping_lock();
 	if (lock < 0)
 		return lock;
-	r = vnd_find(paths.disk);
+	r = mapping_lookup(&paths);
 	if (r >= 0) {
 		*unit = r;
 		r = mapping_read(&paths, info);
+		if (!r && vnd_find(paths.disk) != *unit)
+			r = -ESTALE;
 		if (!r && busy) {
 			r = vnd_busy(*unit, -1);
 			if (r >= 0) {

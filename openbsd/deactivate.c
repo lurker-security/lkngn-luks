@@ -44,12 +44,17 @@ static int wait_worker(int queue)
 	return event.fflags & NOTE_EXIT ? 0 : -EIO;
 }
 
-static int detach(const struct mapping_paths *paths)
+static int detach(struct mapping_paths *paths)
 {
 	struct mapping_info info;
 	int unit, queue, r;
 
+	r = mapping_lookup(paths);
+	if (r < 0)
+		return r;
 	unit = vnd_find(paths->disk);
+	if (unit >= 0 && unit != r)
+		return -ESTALE;
 	if (unit < 0 && unit != -ENODEV)
 		return unit;
 	/* A previous close may have detached the disk but been interrupted
@@ -80,7 +85,7 @@ static int detach(const struct mapping_paths *paths)
 	}
 	/* unmount(2) returns before the worker drops the image lock. */
 	r = wait_worker(queue);
-	if (rmdir(paths->dir) < 0 && !r)
+	if ((rmdir(paths->dir) < 0 || rmdir(paths->base) < 0) && !r)
 		r = -errno;
 	if (!r && info.io_error)
 		r = -info.io_error;

@@ -33,15 +33,18 @@ struct mapping_info {
 };
 
 struct mapping_paths {
-	char dir[sizeof(MAPPING_ROOT) + MAPPING_NAME_LEN];
-	char disk[sizeof(MAPPING_ROOT) + MAPPING_NAME_LEN + 5];
-	char info[sizeof(MAPPING_ROOT) + MAPPING_NAME_LEN + 5];
+	char base[sizeof(MAPPING_ROOT) + MAPPING_NAME_LEN];
+	char dir[sizeof(MAPPING_ROOT) + MAPPING_NAME_LEN + 5];
+	char disk[sizeof(MAPPING_ROOT) + MAPPING_NAME_LEN + 10];
+	char info[sizeof(MAPPING_ROOT) + MAPPING_NAME_LEN + 10];
 };
 
 int bridge_serve(const char *dir, const struct mapping_info *info, int ready);
 int mapping_launch(struct crypt_device *cd, const char *name, const struct volume_key *vk,
 		   uint32_t flags);
 int mapping_paths(struct mapping_paths *paths, const char *name);
+int mapping_set_unit(struct mapping_paths *paths, int unit);
+int mapping_lookup(struct mapping_paths *paths);
 int mapping_lock(void);
 int mapping_mounted(const struct mapping_paths *paths);
 int mapping_read(const struct mapping_paths *paths, struct mapping_info *info);

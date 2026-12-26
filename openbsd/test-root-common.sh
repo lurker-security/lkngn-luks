@@ -51,7 +51,7 @@ check_device()
 	raw=/dev/r$unit
 	unit=${unit%c}
 	test -b "$dev" && test -c "$raw" || return 1
-	vnconfig -l "$unit" | grep -Fq "$unit: covering /var/run/cryptsetup/$name/disk "
+	vnconfig -l "$unit" | grep -Fq "$unit: covering /var/run/cryptsetup/$name/${unit#vnd}/disk "
 }
 
 open_image()
@@ -65,7 +65,7 @@ close_image()
 	"$crypt" close "$name"
 	expect_error 4 "$crypt" status "$name"
 	test ! -e "/var/run/cryptsetup/$name"
-	if vnconfig -l | grep -Fq "/var/run/cryptsetup/$name/disk "; then
+	if vnconfig -l | grep -Fq "/var/run/cryptsetup/$name/"; then
 		echo "Leaked vnode disk for $name" >&2
 		exit 1
 	fi

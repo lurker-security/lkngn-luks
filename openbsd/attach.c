@@ -67,6 +67,7 @@ static void rollback(const struct mapping_paths *paths, pid_t worker, int unit)
 		while (waitpid(worker, NULL, 0) < 0 && errno == EINTR)
 			;
 	rmdir(paths->dir);
+	rmdir(paths->base);
 }
 
 static int attach(void)
@@ -90,14 +91,22 @@ static int attach(void)
 	lock = mapping_lock();
 	if (lock < 0)
 		return lock;
-	r = vnd_find(paths.disk);
+	r = mapping_lookup(&paths);
 	if (r != -ENODEV)
 		return r >= 0 ? -EEXIST : r;
 	unit = vnd_available(0);
 	if (unit < 0)
 		return unit;
-	if (mkdir(paths.dir, 0700) < 0)
+	r = mapping_set_unit(&paths, unit);
+	if (r < 0)
+		return r;
+	if (mkdir(paths.base, 0700) < 0)
 		return -errno;
+	if (mkdir(paths.dir, 0700) < 0) {
+		r = -errno;
+		rmdir(paths.base);
+		return r;
+	}
 	r = start_worker(&paths, &info, lock, unit, &worker);
 	if (r < 0) {
 		rollback(&paths, worker, r);
