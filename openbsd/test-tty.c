@@ -104,28 +104,30 @@ static void finish(int success)
 	close(slave);
 }
 
-static void create(int match)
+static void create(const char *first, int match)
 {
 	start(1);
 	prompt("capital letters): ", 1);
 	answer("YES\n");
 	prompt("Enter new passphrase: ", 0);
-	answer(pass);
+	answer(first);
 	prompt("Verify passphrase: ", 0);
-	answer(match ? pass : "mismatch\n");
+	answer(match ? first : "mismatch\n");
 	finish(match);
 }
 
 int main(void)
 {
 	int fd;
+	const char binary[] = "tty-only-secret\0ignored\n";
+	char boundary[DEFAULT_PASSPHRASE_SIZE_MAX + 3];
 
 	alarm(20);
 	fd = mkstemp(image);
 	assert(fd >= 0 && !ftruncate(fd, 8 * 1024 * 1024));
 	close(fd);
-	create(0);
-	create(1);
+	create(pass, 0);
+	create(pass, 1);
 
 	start(0);
 	prompt(": ", 0);
@@ -142,6 +144,24 @@ int main(void)
 	start(0);
 	prompt(": ", 0);
 	finish(0); /* timeout */
+
+	start(0);
+	prompt(": ", 0);
+	assert(write(master, binary, sizeof(binary) - 1) == (ssize_t)sizeof(binary) - 1);
+	finish(0);
+
+	memset(boundary, 'A', sizeof(boundary));
+	strcpy(boundary + DEFAULT_PASSPHRASE_SIZE_MAX, "\n");
+	create(boundary, 1);
+	start(0);
+	prompt(": ", 0);
+	answer(boundary);
+	finish(1);
+	strcpy(boundary + DEFAULT_PASSPHRASE_SIZE_MAX, "B\n");
+	start(0);
+	prompt(": ", 0);
+	answer(boundary);
+	finish(0);
 
 	assert(!unlink(image));
 	puts("Interactive confirmation, verification, retries, cancellation and echo restoration passed");

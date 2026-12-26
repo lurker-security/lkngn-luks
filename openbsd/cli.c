@@ -8,7 +8,6 @@
 #include <sys/resource.h>
 #include <sys/mman.h>
 #include <err.h>
-#include <signal.h>
 #include "cryptsetup.h"
 #include "cryptsetup_args.h"
 #include "mapping.h"
@@ -166,16 +165,8 @@ static int read_secret(struct crypt_device *cd, const char *file, const char *pr
 
 	if (offset > INT64_MAX || limit > INT_MAX || ARG_UINT32(OPT_TIMEOUT_ID) > INT_MAX / 1000)
 		return -EINVAL;
-	/* Only defer signals for terminal echo restoration. The keyfile
-	 * reader deliberately retries EINTR and may be waiting on a pipe. */
-	if (tools_is_stdin(file) && isatty(STDIN_FILENO))
-		set_int_handler(0);
 	r = tools_get_key(prompt, key, len, offset, limit, file, ARG_UINT32(OPT_TIMEOUT_ID),
 			  verify, 0, cd);
-	signal(SIGINT, SIG_DFL);
-	signal(SIGTERM, SIG_DFL);
-	if (quit)
-		return -EINTR;
 	if (!r && creating && !*len) {
 		log_err("Refusing an empty new passphrase.");
 		return -EINVAL;

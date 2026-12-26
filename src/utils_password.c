@@ -93,6 +93,12 @@ static int tools_check_password(const char *password)
 
 /* Password reading helpers */
 
+#ifdef CRYPTSETUP_USERSPACE_ONLY
+/* The OpenBSD CLI reads a complete canonical line with signals masked
+ * during echo changes. Keep allocation and verification common. */
+int interactive_pass(const char *prompt, char *pass, size_t maxlen, long timeout);
+#else
+
 /* coverity[ -taint_source : arg-1 ] */
 static ssize_t read_tty_eol(int fd, char *pass, size_t maxlen)
 {
@@ -196,6 +202,8 @@ out:
 		close(infd);
 	return failed;
 }
+
+#endif
 
 static int crypt_get_key_tty(const char *prompt,
 			     char **key, size_t *key_size,
