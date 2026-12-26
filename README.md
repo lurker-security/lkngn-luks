@@ -1,3 +1,7 @@
+**FreeBSD port** — See the [native LUKS1 guide](freebsd/README.md) for
+build instructions, supported commands and a UFS2 example. The upstream
+overview below describes the Linux implementation.
+
 ![LUKS logo](https://gitlab.com/cryptsetup/cryptsetup/wikis/luks-logo.png)
 
 What the ...?
