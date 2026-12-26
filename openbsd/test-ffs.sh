@@ -4,7 +4,7 @@
 
 # Fast fixtures by default. The optional full run benchmarks both slots.
 case ${1:-fast} in
-fast) kdf=--pbkdf-force-iterations=10000 ;;
+fast|extra) kdf=--pbkdf-force-iterations=10000 ;;
 full) kdf=--iter-time=5000 ;;
 *) exit 1 ;;
 esac
@@ -28,8 +28,9 @@ check_ffs()
 {
 	cipher=$1
 	version=$2
+	bits=${3:-512}
 	dd if=/dev/zero of="$image" bs=1m seek=33 count=1 2>/dev/null
-	"$crypt" luksFormat -q -c "$cipher-xts-plain64" -s 512 -h sha512 \
+	"$crypt" luksFormat -q -c "$cipher-xts-plain64" -s "$bits" -h sha512 \
 		"$kdf" -d "$key" --keyfile-offset 4 "$image"
 	"$crypt" luksAddKey -q "$kdf" -S 7 \
 		-d "$key" --keyfile-offset 4 "$image" "$tmp/second"
@@ -81,8 +82,18 @@ check_ffs()
 	umount "$mnt"
 	fsck_ffs -fn "$raw" > "$tmp/fsck" 2>&1
 	close_image
-	echo "$cipher XTS-plain64, FFSv$version persistence, busy and read-only checks passed"
+	echo "$cipher $bits-bit XTS-plain64, FFSv$version persistence, busy and read-only checks passed"
 }
+
+# Additional algorithms depend on the installed libgcrypt version.
+if [ "${1:-fast}" = extra ]; then
+	for algorithm in aria camellia; do
+		check_ffs "$algorithm" 2 256
+		check_ffs "$algorithm" 2 512
+	done
+	check_ffs sm4 2 256
+	exit 0
+fi
 
 for version in 2 1; do
 	for cipher in aes serpent twofish; do

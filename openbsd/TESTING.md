@@ -31,6 +31,11 @@ The short tests use fixed iteration counts only on disposable images.
 benchmarks PBKDF2 at the 5000 ms target for each filesystem and cipher.
 It also runs `test-tree.sh`. Allow several minutes.
 
+On a build with libgcrypt 1.12.4, `sudo sh test-ffs.sh extra` also checks
+FFSv2 with ARIA and Camellia using 256- and 512-bit total XTS keys, and
+SM4 using a 256-bit total key. This optional run uses short test iterations.
+Other versions of the backend may lack some of these algorithms.
+
 The separate capacity test temporarily occupies **every free vnode disk**.
 Run it only when other users and services will not need a disk.
 
