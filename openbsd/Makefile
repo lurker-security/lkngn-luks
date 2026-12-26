@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Use the system make on OpenBSD.
+PREFIX ?= /usr/local
+LIBEXECDIR ?= ${PREFIX}/libexec
 LIBDIR = ${.CURDIR}/../lib
 .PATH: ${.CURDIR}/../src ${LIBDIR} ${LIBDIR}/crypto_backend ${LIBDIR}/luks1 ${.CURDIR}/../tests
 
@@ -18,10 +20,17 @@ LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_benchmark.o utils_keyring.o
 LIBOBJS = context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 TOOLS = cli.o utils_tools.o utils_password.o utils_args.o
-OBJS = bridge.o mapping.o vnd.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
+OBJS = attach.o bridge.o mapping.o vnd.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
-all: bridge.o mapping.o vnd.o ${LIBS} cryptsetup
+all: cryptsetup-vnd ${LIBS} cryptsetup
+
+cryptsetup-vnd: attach.o bridge.o mapping.o vnd.o payload.o ${CRYPTO}
+	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} ${LDLIBS} -lfuse
+
+install-helper: cryptsetup-vnd
+	test -d ${DESTDIR}${LIBEXECDIR} || install -d -o root -g bin -m 0755 ${DESTDIR}${LIBEXECDIR}
+	install -o root -g bin -m 0555 cryptsetup-vnd ${DESTDIR}${LIBEXECDIR}/cryptsetup-vnd
 
 cryptsetup: ${TOOLS} libcryptsetup.a
 	${CC} ${LDFLAGS} -o $@ ${TOOLS} libcryptsetup.a ${LDLIBS} -luuid -lpopt
@@ -53,7 +62,7 @@ check: all test-payload test-device test-api crypto-vectors
 	./crypto-vectors
 
 clean:
-	rm -f ${OBJS} cryptsetup ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload
+	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@
@@ -62,4 +71,4 @@ clean:
 -include ${dep}
 .endfor
 
-.PHONY: all check clean
+.PHONY: install-helper all check clean

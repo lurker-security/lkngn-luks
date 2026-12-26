@@ -6,3 +6,4 @@ libcryptsetup.a
 libcryptsetup.so.*
 test-api
 test-payload
+cryptsetup-vnd

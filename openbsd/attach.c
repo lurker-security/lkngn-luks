@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/* Short-lived, non-setuid controller for a single native vnd activation. */
+
+#include <sys/types.h>
+#include <sys/mount.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <errno.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "mapping.h"
+
+static int start_worker(const struct mapping_paths *paths, struct mapping_info *info,
+			int lock, pid_t *worker)
+{
+	int ready[2], r;
+	ssize_t n;
+
+	if (pipe(ready) < 0)
+		return -errno;
+	*worker = fork();
+	if (*worker < 0) {
+		r = -errno;
+		close(ready[0]);
+		close(ready[1]);
+		return r;
+	}
+	if (!*worker) {
+		close(lock);
+		close(ready[0]);
+		r = bridge_serve(paths->dir, info, ready[1]);
+		/* On success bridge_serve already signalled readiness and closed
+		 * the pipe. On startup failure report the specific error. */
+		if (r < 0)
+			write(ready[1], &r, sizeof(r));
+		_exit(r < 0);
+	}
+	close(ready[1]);
+	close(MAPPING_IMAGE_FD);
+	do {
+		n = read(ready[0], &r, sizeof(r));
+	} while (n < 0 && errno == EINTR);
+	close(ready[0]);
+	if (n != sizeof(r))
+		return -EIO;
+	if (r < 0)
+		return r;
+	r = mapping_read(paths, info);
+	if (r < 0)
+		return r;
+	return vnd_attach(paths->disk, info->size);
+}
+
+static void rollback(const struct mapping_paths *paths, pid_t worker, int unit)
+{
+	/* Never force a detach if the new disk has already been opened. */
+	if (unit >= 0 && vnd_detach(paths->disk, unit) < 0)
+		return;
+	if (mapping_mounted(paths) == 1 && unmount(paths->dir, 0) < 0)
+		return;
+	if (worker > 0)
+		while (waitpid(worker, NULL, 0) < 0 && errno == EINTR)
+			;
+	rmdir(paths->dir);
+}
+
+static int attach(void)
+{
+	struct mapping_info info;
+	struct mapping_paths paths;
+	pid_t worker = -1;
+	int lock, r, ack;
+
+	if (recv(MAPPING_CONTROL_FD, &info, sizeof(info), MSG_WAITALL) != sizeof(info))
+		return -EPIPE;
+	if (info.version != MAPPING_VERSION || info.flags & ~CRYPT_ACTIVATE_READONLY ||
+	    info.name[sizeof(info.name) - 1] || info.path[sizeof(info.path) - 1] ||
+	    info.cipher[sizeof(info.cipher) - 1] || info.mode[sizeof(info.mode) - 1] ||
+	    info.uuid[sizeof(info.uuid) - 1])
+		return -EINVAL;
+	r = mapping_paths(&paths, info.name);
+	if (r < 0)
+		return r;
+
+	lock = mapping_lock();
+	if (lock < 0)
+		return lock;
+	r = vnd_find(paths.disk);
+	if (r != -ENODEV)
+		return r >= 0 ? -EEXIST : r;
+	if (mkdir(paths.dir, 0700) < 0)
+		return -errno;
+	r = start_worker(&paths, &info, lock, &worker);
+	if (r < 0) {
+		rollback(&paths, worker, r);
+		return r;
+	}
+
+	/* If the caller died during setup, undo the unclaimed mapping while
+	 * we still own the namespace lock. */
+	if (send(MAPPING_CONTROL_FD, &r, sizeof(r), MSG_NOSIGNAL) != sizeof(r) ||
+	    recv(MAPPING_CONTROL_FD, &ack, sizeof(ack), MSG_WAITALL) != sizeof(ack) ||
+	    ack != r) {
+		rollback(&paths, worker, r);
+		return -EPIPE;
+	}
+	return 0;
+}
+
+int main(void)
+{
+	struct rlimit limit = { 0, 0 };
+	sigset_t mask;
+	int r;
+
+	closefrom(MAPPING_IMAGE_FD + 1);
+	umask(077);
+	sigemptyset(&mask);
+	signal(SIGCHLD, SIG_DFL);
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGTERM, SIG_IGN);
+	if (geteuid())
+		r = -EACCES;
+	else if (setrlimit(RLIMIT_CORE, &limit) < 0 || setsid() < 0 || chdir("/") < 0 ||
+		 sigprocmask(SIG_SETMASK, &mask, NULL) < 0)
+		r = -errno;
+	else
+		r = attach();
+	if (r < 0)
+		send(MAPPING_CONTROL_FD, &r, sizeof(r), MSG_NOSIGNAL);
+	return r < 0;
+}
