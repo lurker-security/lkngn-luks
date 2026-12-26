@@ -120,3 +120,24 @@ test "$(./cryptsetup luksDump "$image" | grep -c ': ENABLED')" = 1
 ./cryptsetup open --test-passphrase -d "$key" "$image"
 reject open --test-passphrase -d "$new" "$image"
 echo "CLI rotation with automatic and explicit slots passed"
+
+# An implicit keyfile size stops at 8 MiB. Never silently select a prefix.
+dd if=/dev/urandom of="$tmp/large" bs=1m count=8 2>/dev/null
+printf A >> "$tmp/large"
+before=$(sha256 -q "$image")
+reject luksFormat -q --pbkdf-force-iterations 10000 -d "$tmp/large" "$image"
+test "$(sha256 -q "$image")" = "$before"
+./cryptsetup luksFormat -q --pbkdf-force-iterations 10000 -d "$tmp/large" \
+    --keyfile-size 8388608 "$image"
+perl -e 'truncate($ARGV[0], 8388608) or die $!' "$tmp/large"
+./cryptsetup open --test-passphrase -d "$tmp/large" "$image"
+
+# A regular file uses lseek, while a pipe must consume its prefix.
+dd if="$new" of="$tmp/sparse" bs=1m seek=4096 2>/dev/null
+./cryptsetup -q luksAddKey --pbkdf-force-iterations 10000 -S 6 -d "$tmp/large" \
+    --new-keyfile-offset 4294967296 "$image" "$tmp/sparse"
+./cryptsetup open --test-passphrase -S 6 -d "$new" "$image"
+./cryptsetup open --test-passphrase -S 6 -d "$tmp/sparse" --keyfile-offset 4294967296 "$image"
+(dd if=/dev/zero bs=1k count=9 2>/dev/null && cat "$new") |
+    ./cryptsetup open --test-passphrase -S 6 --keyfile-offset 9216 -d - "$image"
+echo "Binary keyfile limits, 64-bit offsets and non-seekable input passed"
