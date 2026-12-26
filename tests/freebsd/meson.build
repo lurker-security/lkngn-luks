@@ -12,12 +12,15 @@ crypt_test = executable('unit-utils-crypt-test',
     include_directories: includes_lib)
 test('unit-utils-crypt', crypt_test)
 
-memory_test = executable('unit-safe-memory-test', '../unit-safe-memory.c',
-    dependencies: dependency('threads'),
-    link_with: libcryptsetup,
-    c_args: ['-DNO_CRYPTSETUP_PATH'],
-    include_directories: includes_lib)
-test('unit-safe-memory', memory_test)
+# Both this test and the FreeBSD ASan runtime define mlock and munlock.
+if not get_option('b_sanitize').contains('address')
+    memory_test = executable('unit-safe-memory-test', '../unit-safe-memory.c',
+        dependencies: dependency('threads'),
+        link_with: libcryptsetup,
+        c_args: ['-DNO_CRYPTSETUP_PATH'],
+        include_directories: includes_lib)
+    test('unit-safe-memory', memory_test)
+endif
 
 # FreeBSD installs bash under /usr/local, outside the generator's shebang.
 bash = find_program('bash', required: false)
