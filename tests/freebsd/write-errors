@@ -1,0 +1,54 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+. "$(dirname "$0")/gate-common.sh"
+truncate -s 128M "$image"
+key=$tmp/key
+printf 'test-key' >"$key"
+"$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image" "$key"
+gate_open -d "$key"
+newfs -O 2 "$dev" >"$tmp/newfs.log"
+mount -t ufs "$dev" "$mnt"
+mounted=yes
+dd if=/dev/urandom of="$tmp/input" bs=1m count=2 status=none
+cp "$tmp/input" "$mnt/committed"
+fsync "$mnt/committed"
+
+# Stop our own writer after it has made progress. Do not kill a worker
+# serving a mounted filesystem.
+dd if=/dev/urandom of="$mnt/interrupted" bs=4k status=none &
+writer=$!
+while [ ! -s "$mnt/interrupted" ]; do
+	kill -0 "$writer" || fail "Writer exited early"
+	sleep 0.01
+done
+kill -TERM "$writer"
+if wait "$writer"; then fail "Writer was not interrupted"; fi
+fsync "$mnt/interrupted"
+partial=$(sha256 -q "$mnt/interrupted")
+
+# Fill only the disposable inner UFS filesystem.
+expect_exit 1 dd if=/dev/zero of="$mnt/full" bs=1m count=150 status=none
+grep -q 'No space left on device' "$tmp/output"
+unmount_test
+gate_close
+gate_open -r -d "$key"
+fsck_ufs -fn "$dev" >"$tmp/fsck.log" || { cat "$tmp/fsck.log" >&2; exit 1; }
+mount -t ufs -o ro "$dev" "$mnt"
+mounted=yes
+cmp "$tmp/input" "$mnt/committed"
+[ "$(sha256 -q "$mnt/interrupted")" = "$partial" ]
+unmount_test
+gate_close
+echo "Verified UFS2 after interrupted and out-of-space writes"
+
+# Simulate external damage after unmount. Neither I/O direction may silently
+# succeed beyond the new end, and the worker must not regrow the file.
+gate_open -d "$key"
+truncate -s 4M "$image"
+expect_exit 1 dd if="$dev" of=/dev/null bs=512 skip=16384 count=1 status=none
+grep -q 'Input/output error' "$tmp/output"
+expect_exit 1 dd if=/dev/zero of="$dev" bs=512 seek=16384 count=1 status=none
+grep -q 'Input/output error' "$tmp/output"
+gate_close
+[ "$(stat -f %z "$image")" -eq 4194304 ]
+echo "Verified read and write failures after backing file truncation"
