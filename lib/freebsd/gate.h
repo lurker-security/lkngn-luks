@@ -61,6 +61,7 @@ int gate_encode(const struct gate_mapping *map, int fd, const struct gate_md *md
 int gate_decode(struct gate_state *state, const char *info);
 /* Always call gate_md_detach after an attach attempt, even on error. */
 int gate_md_attach(int ctl, struct gate_md *md, char *path, int backing, bool readonly);
+int gate_md_grow(int ctl, const struct gate_md *md, off_t bytes);
 int gate_md_detach(int ctl, const struct gate_md *md);
 
 #endif

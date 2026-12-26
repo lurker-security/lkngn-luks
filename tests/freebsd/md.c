@@ -34,10 +34,14 @@ int main(void)
 	fd = gate_md_attach(ctl, &md, path, backing, true);
 	CHECK(fd >= 0);
 	CHECK(!ioctl(fd, DIOCGMEDIASIZE, &bytes) && bytes == (8 << 20));
-	close(fd);
-	fd = -1;
 	wrong = md;
 	wrong.id = md.id == 1 ? 2 : 1;
+	CHECK(!ftruncate(backing, 12 << 20));
+	CHECK(gate_md_grow(ctl, &wrong, 12 << 20) == -ESTALE);
+	CHECK(!gate_md_grow(ctl, &md, 12 << 20));
+	CHECK(!ioctl(fd, DIOCGMEDIASIZE, &bytes) && bytes == (12 << 20));
+	close(fd);
+	fd = -1;
 	CHECK(gate_md_detach(ctl, &wrong) == -ESTALE);
 	result = 0;
 out:

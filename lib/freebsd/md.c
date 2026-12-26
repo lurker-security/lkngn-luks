@@ -20,7 +20,8 @@ static void md_label(char label[PATH_MAX], const struct gate_md *md)
 	snprintf(label, PATH_MAX, "cryptsetup-%016" PRIx64, md->id);
 }
 
-int gate_md_detach(int ctl, const struct gate_md *md)
+/* Unit numbers may be reused. Always verify the label before modifying a disk. */
+static int md_check(int ctl, const struct gate_md *md, off_t *size)
 {
 	char label[PATH_MAX], file[PATH_MAX], expected[PATH_MAX];
 	struct md_ioctl query = {
@@ -29,19 +30,48 @@ int gate_md_detach(int ctl, const struct gate_md *md)
 		.md_file = file,
 		.md_label = label
 	};
+
+	if (!md->id)
+		return -EINVAL;
+	if (ioctl(ctl, MDIOCQUERY, &query))
+		return -errno;
+	md_label(expected, md);
+	if (query.md_type != MD_VNODE || strcmp(expected, label))
+		return -ESTALE;
+	if (size)
+		*size = query.md_mediasize;
+	return 0;
+}
+
+int gate_md_grow(int ctl, const struct gate_md *md, off_t bytes)
+{
+	struct md_ioctl resize = {
+		.md_version = MDIOVERSION,
+		.md_unit = md->unit,
+		.md_mediasize = bytes
+	};
+	off_t current;
+	int r;
+
+	if (bytes <= 0 || MISALIGNED_512(bytes))
+		return -EINVAL;
+	r = md_check(ctl, md, &current);
+	if (r || bytes <= current)
+		return r;
+	return ioctl(ctl, MDIOCRESIZE, &resize) ? -errno : 0;
+}
+
+int gate_md_detach(int ctl, const struct gate_md *md)
+{
 	struct md_ioctl detach = { .md_version = MDIOVERSION, .md_unit = md->unit };
-	int i;
+	int i, r;
 
 	if (!md->id)
 		return 0;
-	md_label(expected, md);
 	for (i = 0; i < 100; i++) {
-		/* A unit number can be reused after external removal. Never
-		 * force removal or detach a provider we do not own. */
-		if (ioctl(ctl, MDIOCQUERY, &query))
-			return errno == ENOENT ? 0 : -errno;
-		if (query.md_type != MD_VNODE || strcmp(expected, label))
-			return -ESTALE;
+		r = md_check(ctl, md, NULL);
+		if (r)
+			return r == -ENOENT ? 0 : r;
 		if (!ioctl(ctl, MDIOCDETACH, &detach))
 			return 0;
 		if (errno != EBUSY)
