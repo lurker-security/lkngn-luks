@@ -21,7 +21,7 @@ LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_benchmark.o utils_keyring.o
 LIBOBJS = deactivate.o active.o activate.o launch.o mapping.o vnd.o context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 TOOLS = cli.o utils_tools.o utils_password.o utils_args.o
-OBJS = test-sync.o attach.o bridge.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
+OBJS = test-active.o test-sync.o attach.o bridge.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
 all: cryptsetup-vnd ${LIBS} cryptsetup
@@ -55,6 +55,9 @@ test-payload: test-payload.o payload.o ${CRYPTO}
 test-sync: test-sync.o
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC}
 
+test-active: test-active.o libcryptsetup.so.1.0
+	${CC} ${LDFLAGS} -o $@ test-active.o -L. -lcryptsetup
+
 test-api: test-api.o libcryptsetup.so.1.0
 	${CC} ${LDFLAGS} -o $@ test-api.o -L. -lcryptsetup
 
@@ -66,10 +69,11 @@ check: all test-payload test-device test-api crypto-vectors
 	./test-device
 	./crypto-vectors
 
-check-root: all test-sync
+check-root: all test-sync test-active
 	cmp -s cryptsetup-vnd ${LIBEXECDIR}/cryptsetup-vnd || \
 		{ echo "Install the matching helper with make install-helper first." >&2; exit 1; }
 	sh test-compat.sh
+	sh test-active.sh
 	sh test-ffs.sh
 	sh test-concurrent.sh
 	sh test-transition.sh
@@ -78,7 +82,7 @@ check-root: all test-sync
 	sh test-disconnect.sh
 
 clean:
-	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload test-sync
+	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload test-sync test-active
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@

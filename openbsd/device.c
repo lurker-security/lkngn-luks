@@ -78,6 +78,13 @@ const char *device_path(const struct device *dev)
 	return dev ? dev->path : NULL;
 }
 
+bool container_matches(const struct device *dev, dev_t image_dev, ino_t image_ino)
+{
+	struct stat st;
+
+	return dev && !fstat(dev->pin, &st) && st.st_dev == image_dev && st.st_ino == image_ino;
+}
+
 int container_lock(struct device *dev, int mode, int lock)
 {
 	struct stat pinned, current;
