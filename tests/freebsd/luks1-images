@@ -5,7 +5,7 @@ set -eu
 umask 077
 cryptsetup=${1:?supply the path to cryptsetup}
 activate=${2:-}
-images=$(dirname "$0")/../luks1-images.tar.xz
+fixtures=$(dirname "$0")/..
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/luks1-images.XXXXXXXX")
 name=${tmp##*/}
 dev=/dev/mapper/$name
@@ -21,20 +21,46 @@ cleanup()
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-tar -xf "$images" --no-same-owner -C "$tmp"
+for file in compatimage compatv10image; do
+	echo "Checking $file"
+	xz -dc "$fixtures/$file.img.xz" >"$tmp/legacy"
+	printf 'compatkey\n' | "$cryptsetup" open --test-passphrase "$tmp/legacy"
+done
+
+tar -xf "$fixtures/luks1-images.tar.xz" --no-same-owner -C "$tmp"
 dir=$tmp/luks1-images
+dd if=/dev/urandom of="$tmp/sample" bs=512 count=64 status=none
 for image in "$dir"/*-xts-plain64-*.img "$dir"/*-cbc-essiv-sha256-*.img; do
 	echo "Checking ${image##*/}"
 	"$cryptsetup" isLuks --type luks1 "$image"
 	"$cryptsetup" luksOpen -d "$dir/keyfile1" --test-passphrase "$image"
 	[ "$activate" = --activate ] || continue
+	before=$(sha256 -q "$image")
 	"$cryptsetup" luksOpen -d "$dir/keyfile1" --readonly "$image" "$name"
 	active=yes
 	"$cryptsetup" status "$dev" >/dev/null
-	dd if="$dev" of="$tmp/boot" bs=512 count=1 status=none
+	dd if="$dev" of="$tmp/boot" bs=512 count=64 status=none
 	serial=$(od -An -j39 -N4 -tx1 "$tmp/boot" | tr -d '[:space:]')
 	[ "$serial" = bebaadde ]
 	"$cryptsetup" luksClose "$name"
 	active=no
+	[ "$(sha256 -q "$image")" = "$before" ]
+
+	# Rewrite only a disposable copy. Restoring the original plaintext
+	# should reproduce both the upstream ciphertext and untouched header.
+	"$cryptsetup" open -d "$dir/keyfile1" "$image" "$name"
+	active=yes
+	dd if="$tmp/sample" of="$dev" bs=512 status=none
+	"$cryptsetup" close "$name"
+	active=no
+	[ "$(sha256 -q "$image")" != "$before" ]
+	"$cryptsetup" open -d "$dir/keyfile1" "$image" "$name"
+	active=yes
+	dd if="$dev" of="$tmp/read" bs=512 count=64 status=none
+	cmp "$tmp/sample" "$tmp/read"
+	dd if="$tmp/boot" of="$dev" bs=512 status=none
+	"$cryptsetup" close "$name"
+	active=no
+	[ "$(sha256 -q "$image")" = "$before" ]
 	[ ! -e "$dev" ]
 done
