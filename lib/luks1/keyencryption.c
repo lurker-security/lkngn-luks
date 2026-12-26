@@ -193,7 +193,7 @@ int LUKS_encrypt_to_storage(char *src, size_t srcLength,
 
 	r = 0;
 out:
-	device_sync(ctx, device);
+	r = device_sync_after_write(ctx, device, r);
 	if (r)
 		log_err(ctx, _("IO error while encrypting keyslot."));
 

@@ -253,7 +253,7 @@ int crypt_wipe_device(struct crypt_device *cd,
 		}
 	}
 
-	device_sync(cd, device);
+	r = device_sync_after_write(cd, device, r);
 out:
 	free(sf);
 	return r;

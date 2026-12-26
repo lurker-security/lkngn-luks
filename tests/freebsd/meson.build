@@ -51,6 +51,11 @@ api_test = executable('luks1-api-test', 'api.c',
     include_directories: includes_lib)
 test('luks1-api', api_test)
 
+sync_test = executable('metadata-sync-test', 'metadata-sync.c',
+    link_with: libcryptsetup,
+    include_directories: includes_lib)
+test('metadata-sync', sync_test)
+
 # Explicitly invoked as root, never as part of the regular test suite.
 executable('gate-md-test', 'md.c', '../../lib/freebsd/md.c',
     include_directories: includes_lib)

@@ -386,7 +386,7 @@ int LUKS_hdr_restore(
 	/* Be sure to reload new data */
 	r = LUKS_read_phdr(hdr, 1, 0, ctx);
 out:
-	device_sync(ctx, device);
+	r = device_sync_after_write(ctx, device, r);
 	crypt_safe_memzero(buffer, buffer_size);
 	free(buffer);
 	return r;
@@ -713,7 +713,7 @@ int LUKS_write_phdr(struct luks_phdr *hdr,
 	if (r)
 		log_err(ctx, _("Error during update of LUKS header on device %s."), device_path(device));
 
-	device_sync(ctx, device);
+	r = device_sync_after_write(ctx, device, r);
 
 	/* Re-read header from disk to be sure that in-memory and on-disk data are the same. */
 	if (!r) {

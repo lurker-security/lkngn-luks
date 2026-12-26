@@ -274,12 +274,25 @@ int device_check_size(struct crypt_device *cd, struct device *dev,
 	return falloc ? device_fallocate(dev, required) : -EINVAL;
 }
 
+int device_sync_after_write(struct crypt_device *cd, struct device *dev, int status)
+{
+	int r, error;
+
+	if (!dev || dev->rw_fd < 0)
+		return status;
+	do {
+		r = S_ISREG(dev->identity.st_mode) ? fsync(dev->rw_fd) : ioctl(dev->rw_fd, DIOCGFLUSH);
+	} while (r < 0 && errno == EINTR);
+	if (!r)
+		return status;
+	error = errno;
+	log_err(cd, _("Cannot sync device %s: %s."), dev->path, strerror(error));
+	return status ?: -error;
+}
+
 void device_sync(struct crypt_device *cd, struct device *dev)
 {
-	if (!dev || dev->rw_fd < 0)
-		return;
-	if (S_ISREG(dev->identity.st_mode) ? fsync(dev->rw_fd) : ioctl(dev->rw_fd, DIOCGFLUSH))
-		log_err(cd, _("Cannot sync device %s: %s."), dev->path, strerror(errno));
+	(void)device_sync_after_write(cd, dev, 0);
 }
 
 int device_check_access(struct crypt_device *cd, struct device *dev, enum devcheck check)
