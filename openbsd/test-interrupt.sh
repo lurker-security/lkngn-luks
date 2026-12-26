@@ -31,3 +31,24 @@ wait "$pid" 2>/dev/null || r=$?
 test "$r" -eq 143
 test "$(sha256 -q "$image")" = "$before"
 echo "Interrupted binary key input left the image unchanged"
+
+# Interrupt rotation after the new slot is published but while its
+# independent verification is still running. Both slots must be usable.
+dd if=/dev/urandom of="$tmp/old" bs=64 count=1 2>/dev/null
+dd if=/dev/urandom of="$tmp/new" bs=64 count=1 2>/dev/null
+./cryptsetup -q luksFormat --pbkdf-force-iterations 10000 -d "$tmp/old" "$image"
+./cryptsetup -q luksChangeKey --pbkdf-force-iterations 2000000 \
+	-d "$tmp/old" "$image" "$tmp/new" > "$tmp/log" 2>&1 &
+pid=$!
+# Slot 1's big-endian active marker is at LUKS1 byte 208 + 48.
+while [ "$(hexdump -s 256 -n 4 -e '4/1 "%02x"' "$image")" != 00ac71f3 ]; do
+	kill -0 "$pid" 2>/dev/null || { cat "$tmp/log" >&2; exit 1; }
+	sleep 0.05
+done
+kill -KILL "$pid"
+r=0
+wait "$pid" 2>/dev/null || r=$?
+test "$r" -eq 137
+./cryptsetup open --test-passphrase -S 0 -d "$tmp/old" "$image"
+./cryptsetup open --test-passphrase -S 1 -d "$tmp/new" "$image"
+echo "Interrupted rotation preserved both old and new credentials"
