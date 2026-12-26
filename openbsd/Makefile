@@ -72,6 +72,7 @@ check-root: all test-sync
 	sh test-compat.sh
 	sh test-ffs.sh
 	sh test-concurrent.sh
+	sh test-transition.sh
 	sh test-full.sh
 	sh test-exfat.sh
 	sh test-disconnect.sh
