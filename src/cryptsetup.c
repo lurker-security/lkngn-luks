@@ -1184,8 +1184,10 @@ static int action_benchmark(void)
 		{ CRYPT_KDF_PBKDF2,   "sha512" },
 		{ CRYPT_KDF_PBKDF2,   "ripemd160" },
 		{ CRYPT_KDF_PBKDF2,   "whirlpool" },
+#if !LUKS1_ONLY
 		{ CRYPT_KDF_ARGON2I,  NULL },
 		{ CRYPT_KDF_ARGON2ID, NULL },
+#endif
 		{ NULL, NULL }
 	};
 	char cipher[MAX_CIPHER_LEN], cipher_mode[MAX_CIPHER_LEN];
@@ -1197,6 +1199,13 @@ static int action_benchmark(void)
 	int i, r;
 
 	log_std(_("# Tests are approximate using memory only (no storage IO).\n"));
+#if LUKS1_ONLY
+	if (!ARG_SET(OPT_KEY_SIZE_ID) &&
+	    (!ARG_SET(OPT_CIPHER_ID) || strstr(ARG_STR(OPT_CIPHER_ID), "-xts")))
+		key_size = DEFAULT_LUKS1_KEYBITS / 8;
+	if (set_pbkdf && !ARG_SET(OPT_HASH_ID))
+		return action_benchmark_kdf(set_pbkdf, DEFAULT_LUKS1_HASH, key_size);
+#endif
 	if (set_pbkdf || ARG_SET(OPT_HASH_ID)) {
 		if (!set_pbkdf && ARG_SET(OPT_HASH_ID))
 			set_pbkdf = CRYPT_KDF_PBKDF2;

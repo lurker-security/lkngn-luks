@@ -62,6 +62,7 @@ executable('gate-md-test', 'md.c', '../../lib/freebsd/md.c',
 
 if get_option('cryptsetup')
     test('luks1-options', find_program('options'), args: [cryptsetup])
+    test('luks1-benchmark', find_program('benchmark'), args: [cryptsetup])
     test('luks1-keyslots', find_program('keyslots'), args: [cryptsetup])
     test('luks1-invalid-headers', find_program('invalid-headers'), args: [cryptsetup])
     test('luks1-images', find_program('luks1-images'), args: [cryptsetup])

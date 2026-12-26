@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+export LC_ALL=C
+cryptsetup=$1
+
+result=$("$cryptsetup" benchmark --pbkdf pbkdf2)
+echo "$result" | grep -Eq 'PBKDF2-sha512 +[1-9][0-9]* iterations per second for 512-bit key'
+for cipher in aes serpent twofish; do
+	result=$("$cryptsetup" benchmark --cipher "$cipher-xts-plain64")
+	echo "$result" | grep -Eq "$cipher-xts +512b +[0-9.]+ MiB/s +[0-9.]+ MiB/s"
+done
+if "$cryptsetup" benchmark --cipher bogus-xts-plain64; then exit 1; fi
