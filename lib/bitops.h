@@ -20,7 +20,7 @@
 #  include <sys/endian.h>
 #endif
 
-#if defined(__OpenBSD__)
+#if defined(__OpenBSD__) && !defined(be16toh)
 # include <sys/types.h>
 # define be16toh(x) betoh16(x)
 # define be32toh(x) betoh32(x)
