@@ -63,6 +63,20 @@ fi
 reject open --test-passphrase "$image" accidental-name
 reject open "$image"
 reject open "$image" ../invalid
+if [ "$(id -u)" -ne 0 ]; then
+	# An unprivileged named open must fail before requesting a secret.
+	name=cs-${tmp##*.}
+	for action in open status close; do
+		set -- "$name"
+		if [ "$action" = open ]; then
+			set -- -r -d "$tmp/missing" "$image" "$name"
+		fi
+		if ./cryptsetup "$action" "$@" > "$tmp/log" 2>&1; then
+			exit 1
+		fi
+		grep -q 'Permission denied' "$tmp/log"
+	done
+fi
 echo "Credential checks and mapping argument validation passed"
 
 new=$tmp/new
