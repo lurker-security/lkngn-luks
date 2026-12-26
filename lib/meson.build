@@ -56,7 +56,6 @@ libcryptsetup_sources = files(
     'utils_benchmark.c',
     'utils_blkid.c',
     'utils_crypt.c',
-    'utils_device.c',
     'utils_device_locking.c',
     'utils_devpath.c',
     'utils_keyring.c',
@@ -67,6 +66,12 @@ libcryptsetup_sources = files(
     'utils_wipe.c',
     'volumekey.c',
 )
+
+if use_geom_gate
+    libcryptsetup_sources += files('freebsd/device.c')
+else
+    libcryptsetup_sources += files('utils_device.c')
+endif
 
 if enable_static
     libcryptsetup = static_library('cryptsetup',
