@@ -1001,7 +1001,11 @@ static int action_status(void)
 		if (hw_enc == CRYPT_SW_ONLY) {
 			log_std("  cipher:  %s-%s\n", crypt_get_cipher(cd), crypt_get_cipher_mode(cd));
 			log_std("  keysize: %d [bits]\n", crypt_get_volume_key_size(cd) * 8);
+#if USE_GEOM_GATE
+			log_std("  key location: GEOM Gate worker\n");
+#else
 			log_std("  key location: %s\n", (cad.flags & CRYPT_ACTIVATE_KEYRING_KEY) ? "keyring" : "dm-crypt");
+#endif
 		} else if (hw_enc == CRYPT_OPAL_HW_ONLY) {
 			log_std("  encryption: HW OPAL%s only\n",
 				crypt_get_hw_opal_sum_enabled(cd) > 0 ? " (Single User Mode)" : "");

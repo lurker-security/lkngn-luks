@@ -424,7 +424,10 @@ void tools_package_version(const char *name, bool use_pwlibs)
 {
 	bool udev = false, blkid = false, keyring = false, fips = false,
 	     kernel_capi = false, pwquality = false, passwdqc = false,
-	     hw_opal = false, strict_opal_segment = false;
+	     hw_opal = false, strict_opal_segment = false, geom_gate = false;
+#if USE_GEOM_GATE
+	geom_gate = true;
+#endif
 #if USE_UDEV
 	udev = true;
 #endif
@@ -451,7 +454,7 @@ void tools_package_version(const char *name, bool use_pwlibs)
 #if STRICT_OPAL_SEGMENT_POLICY
 	strict_opal_segment = true;
 #endif
-	log_std("%s %s flags: %s%s%s%s%s%s%s%s%s\n", name, PACKAGE_VERSION,
+	log_std("%s %s flags: %s%s%s%s%s%s%s%s%s%s\n", name, PACKAGE_VERSION,
 		udev ?	"UDEV " : "",
 		blkid ? "BLKID " : "",
 		keyring ? "KEYRING " : "",
@@ -460,6 +463,7 @@ void tools_package_version(const char *name, bool use_pwlibs)
 		pwquality && use_pwlibs ? "PWQUALITY " : "",
 		passwdqc && use_pwlibs ? "PASSWDQC " : "",
 		hw_opal ? "HW_OPAL " : "",
+		geom_gate ? "GEOM_GATE LUKS1" : "",
 		strict_opal_segment ? "OPAL_DIGEST" : "");
 }
 
