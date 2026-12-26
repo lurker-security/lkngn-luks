@@ -40,4 +40,13 @@ fsck.exfat "$dev" > "$tmp/check"
 mount.exfat-fuse -o umask=077 "$dev" "$mnt"
 cmp "$mnt/sample" "$tmp/data"
 unmount_exfat
-echo "exFAT write, reopen, filesystem and data checks passed"
+
+before=$(sha256 -q "$image")
+open_image -r -d "$tmp/key" "$image"
+mount.exfat-fuse -o ro,umask=077 "$dev" "$mnt"
+cmp "$mnt/sample" "$tmp/data"
+expect_error 1 touch "$mnt/denied"
+expect_error 5 "$crypt" close "$name"
+unmount_exfat
+test "$(sha256 -q "$image")" = "$before"
+echo "exFAT write, fsck, read-only reopen and data checks passed"
