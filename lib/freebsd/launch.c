@@ -117,6 +117,14 @@ int gate_launch(int fd, const struct gate_start *start)
 	else if (!r)
 		r = publish(ipc[0], start->map.name);
 out:
+	/* A failed activation can already have both a provider and an md
+	 * disk. Signal EOF, then hold the control lock until the worker has
+	 * rolled them back and released the backing file for a retry. */
+	if (r && !shutdown(ipc[0], SHUT_WR)) {
+		do {
+			n = recv(ipc[0], &status, sizeof(status), 0);
+		} while (n > 0 || (n < 0 && errno == EINTR));
+	}
 	close(ipc[0]);
 	return r;
 }

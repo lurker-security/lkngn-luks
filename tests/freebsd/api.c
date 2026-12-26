@@ -6,10 +6,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <libcryptsetup.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%s failed at line %d\n", #x, __LINE__); goto out; } } while (0)
+
+static bool fail_publish;
+
+/* Fail after GEOM creates the provider, before open can acknowledge it. */
+int lchmod(const char *path, mode_t mode)
+{
+	if (fail_publish) {
+		errno = EACCES;
+		return -1;
+	}
+	return fchmodat(AT_FDCWD, path, mode, AT_SYMLINK_NOFOLLOW);
+}
 
 int main(int argc, char **argv)
 {
@@ -86,6 +99,11 @@ int main(int argc, char **argv)
 	CHECK(!crypt_deactivate(query, name));
 	active = false;
 	CHECK(crypt_status(NULL, name) == CRYPT_INACTIVE);
+	fail_publish = true;
+	CHECK(crypt_activate_by_passphrase(cd, name, 2, pass, sizeof(pass), 0) == -EACCES);
+	fail_publish = false;
+	CHECK(crypt_status(NULL, name) == CRYPT_INACTIVE);
+	CHECK(access(node, F_OK) && errno == ENOENT);
 	CHECK(crypt_activate_by_passphrase(cd, name, CRYPT_ANY_SLOT, pass, sizeof(pass),
 					  CRYPT_ACTIVATE_READONLY) == 2);
 	active = true;
