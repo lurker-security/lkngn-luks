@@ -28,15 +28,7 @@ conf.set('_GNU_SOURCE', true)
 
 use_geom_gate = host_machine.system() == 'freebsd'
 if use_geom_gate
-    conf.set10('USE_GEOM_GATE', true)
-    conf.set_quoted('CRYPTSETUP_GATE_WORKER',
-        join_paths(get_option('prefix'), get_option('libexecdir'), 'cryptsetup-ggate'))
-    conf.set10('LUKS1_ONLY', true)
-    # Token APIs use ENOANO to report that authentication is needed.
-    conf.set('ENOANO', 'ENEEDAUTH')
-    if get_option('kernel_crypto') or get_option('keyring')
-        error('Use meson setup --native-file freebsd/meson.ini on FreeBSD.')
-    endif
+    subdir('freebsd')
 endif
 
 default_string_options = [
@@ -353,56 +345,54 @@ endif
 # ==========================================================================
 # Storage mapping backend
 
-if use_geom_gate
-    mapper_backend = cc.find_library('geom')
-else
-devmapper = dependency('devmapper',
-    version: '>= 1.02.03',
-    required: false,
-    static: enable_static)
-if not devmapper.found()
-    message('devmapper not found using pkgconf')
-    devmapper = cc.find_library('devmapper',
+if not use_geom_gate
+    devmapper = dependency('devmapper',
+        version: '>= 1.02.03',
+        required: false,
         static: enable_static)
-    assert(cc.has_function('dm_task_set_name',
-            prefix: '#include <libdevmapper.h>', dependencies: devmapper),
-        'You need the device-mapper library.')
+    if not devmapper.found()
+        message('devmapper not found using pkgconf')
+        devmapper = cc.find_library('devmapper',
+            static: enable_static)
+        assert(cc.has_function('dm_task_set_name',
+                prefix: '#include <libdevmapper.h>', dependencies: devmapper),
+            'You need the device-mapper library.')
 
-    assert(cc.has_function('dm_task_set_message',
-            prefix: '#include <libdevmapper.h>', dependencies: devmapper),
-        'The device-mapper library on your system is too old.')
-endif
+        assert(cc.has_function('dm_task_set_message',
+                prefix: '#include <libdevmapper.h>', dependencies: devmapper),
+            'The device-mapper library on your system is too old.')
+    endif
 
-foreach function : [
-    'dm_device_get_name',
-    'dm_device_has_holders',
-    'dm_device_has_mounted_fs',
-    'dm_task_deferred_remove',
-    'dm_task_retry_remove',
-    'dm_task_secure_data',
-]
-    has_function = cc.has_function(function,
-        prefix: '#include <libdevmapper.h>', dependencies: devmapper)
-    conf.set10('HAVE_DECL_' + function.underscorify().to_upper(), has_function)
-endforeach
+    foreach function : [
+        'dm_device_get_name',
+        'dm_device_has_holders',
+        'dm_device_has_mounted_fs',
+        'dm_task_deferred_remove',
+        'dm_task_retry_remove',
+        'dm_task_secure_data',
+    ]
+        has_function = cc.has_function(function,
+            prefix: '#include <libdevmapper.h>', dependencies: devmapper)
+        conf.set10('HAVE_DECL_' + function.underscorify().to_upper(), has_function)
+    endforeach
 
-foreach symbol : [
-    'DM_DEVICE_GET_TARGET_VERSION',
-    'DM_UDEV_DISABLE_DISK_RULES_FLAG',
-]
-    has_symbol = cc.has_header_symbol('libdevmapper.h', symbol,
-        dependencies: devmapper)
-    conf.set10('HAVE_DECL_' + symbol.underscorify().to_upper(), has_symbol)
-endforeach
+    foreach symbol : [
+        'DM_DEVICE_GET_TARGET_VERSION',
+        'DM_UDEV_DISABLE_DISK_RULES_FLAG',
+    ]
+        has_symbol = cc.has_header_symbol('libdevmapper.h', symbol,
+            dependencies: devmapper)
+        conf.set10('HAVE_DECL_' + symbol.underscorify().to_upper(), has_symbol)
+    endforeach
 
-if cc.has_header_symbol('libdevmapper.h', 'DM_UDEV_DISABLE_DISK_RULES_FLAG',
-        dependencies: devmapper)
-    conf.set10('USE_UDEV', true,
-        description: 'Try to use udev synchronisation?')
-else
-    warning('The device-mapper library on your system has no udev support, udev support disabled.')
-endif
-mapper_backend = devmapper
+    if cc.has_header_symbol('libdevmapper.h', 'DM_UDEV_DISABLE_DISK_RULES_FLAG',
+            dependencies: devmapper)
+        conf.set10('USE_UDEV', true,
+            description: 'Try to use udev synchronisation?')
+    else
+        warning('The device-mapper library on your system has no udev support, udev support disabled.')
+    endif
+    mapper_backend = devmapper
 endif
 
 # ==========================================================================
