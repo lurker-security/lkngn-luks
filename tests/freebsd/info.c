@@ -17,12 +17,11 @@ int main(void)
 		.mode = "xts-plain64",
 		.offset = 4096,
 		.key_bytes = 64,
-	}, parsed = {};
+	};
+	struct gate_md md = {};
+	struct gate_state state = {};
 	char info[G_GATE_INFOSIZE], name[NAME_MAX];
 	struct stat st;
-	dev_t dev;
-	ino_t ino;
-	pid_t pid;
 	FILE *f = tmpfile();
 
 	CHECK(f != NULL && !fstat(fileno(f), &st));
@@ -33,18 +32,25 @@ int main(void)
 	CHECK(gate_name("..", name) < 0);
 	CHECK(gate_name("bad&name", name) < 0);
 
-	CHECK(!gate_encode(&orig, fileno(f), info));
+	CHECK(!gate_encode(&orig, fileno(f), &md, info));
 	CHECK(!strpbrk(info, "<>&\n"));
-	CHECK(!gate_decode(&parsed, info, &pid, &dev, &ino));
-	CHECK(pid == getpid() && dev == st.st_dev && ino == st.st_ino);
-	CHECK(!strcmp(parsed.path, orig.path) && !strcmp(parsed.uuid, orig.uuid));
-	CHECK(!strcmp(parsed.cipher, orig.cipher) && !strcmp(parsed.mode, orig.mode));
-	CHECK(parsed.offset == orig.offset && parsed.key_bytes == orig.key_bytes);
-	CHECK(gate_decode(&parsed, "foreign", &pid, &dev, &ino) < 0);
+	CHECK(!gate_decode(&state, info));
+	CHECK(state.worker == getpid() && state.device == st.st_dev && state.inode == st.st_ino);
+	CHECK(!strcmp(state.map.path, orig.path) && !strcmp(state.map.uuid, orig.uuid));
+	CHECK(!strcmp(state.map.cipher, orig.cipher) && !strcmp(state.map.mode, orig.mode));
+	CHECK(state.map.offset == orig.offset && state.map.key_bytes == orig.key_bytes);
+	CHECK(!state.md.id);
+	md.unit = 37;
+	md.id = UINT64_MAX;
+	CHECK(!gate_encode(&orig, fileno(f), &md, info));
+	CHECK(!gate_decode(&state, info));
+	CHECK(state.md.id == md.id && state.md.unit == md.unit);
+	CHECK(gate_decode(&state, "foreign") < 0);
+	CHECK(gate_decode(&state, "cryptsetup-LUKS1-v2 37 0") < 0);
 	*strrchr(info, ' ') = '\0';
-	CHECK(gate_decode(&parsed, info, &pid, &dev, &ino) < 0);
+	CHECK(gate_decode(&state, info) < 0);
 	strlcpy(orig.mode, "<xml>", sizeof(orig.mode));
-	CHECK(gate_encode(&orig, fileno(f), info) < 0);
+	CHECK(gate_encode(&orig, fileno(f), &md, info) < 0);
 	fclose(f);
 	return 0;
 }

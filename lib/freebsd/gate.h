@@ -36,8 +36,15 @@ struct gate_start {
 	char key[GATE_KEY_MAX];
 };
 
+/* An id of zero means that no temporary vnode disk belongs to the mapping. */
+struct gate_md {
+	unsigned int unit;
+	uint64_t id;
+};
+
 struct gate_state {
 	struct gate_mapping map;
+	struct gate_md md;
 	pid_t worker;
 	dev_t device;
 	ino_t inode;
@@ -49,8 +56,8 @@ int gate_launch(int fd, const struct gate_start *start);
 int gate_control(struct crypt_device *cd);
 int gate_lookup(const char *name, struct gate_state *state);
 int gate_name(const char *name, char provider[NAME_MAX]);
-int gate_encode(const struct gate_mapping *map, int fd, char info[G_GATE_INFOSIZE]);
-int gate_decode(struct gate_mapping *map, const char *info, pid_t *worker,
-		dev_t *device, ino_t *inode);
+int gate_encode(const struct gate_mapping *map, int fd, const struct gate_md *md,
+		char info[G_GATE_INFOSIZE]);
+int gate_decode(struct gate_state *state, const char *info);
 
 #endif

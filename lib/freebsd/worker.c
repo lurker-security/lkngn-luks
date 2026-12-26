@@ -79,7 +79,7 @@ static int prepare(struct gate_start *start, struct gate_io *io, struct g_gate_c
 	io->capacity = maxphys;
 	create->gctl_mediasize = io->length;
 	create->gctl_flags = io->readonly ? G_GATE_FLAG_READONLY : 0;
-	r = gate_encode(map, io->fd, create->gctl_info);
+	r = gate_encode(map, io->fd, &(struct gate_md){}, create->gctl_info);
 	if (r)
 		return r;
 	r = crypt_backend_init();

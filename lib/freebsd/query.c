@@ -26,8 +26,7 @@ static int read_provider(struct ggeom *geom, struct gprovider *p, struct gate_st
 	if (!access_mode || !p->lg_mode || p->lg_sectorsize != SECTOR_SIZE ||
 	    p->lg_mediasize <= 0 || MISALIGNED_512(p->lg_mediasize))
 		return -EINVAL;
-	r = gate_decode(&state->map, property(geom, "info"), &state->worker,
-			&state->device, &state->inode);
+	r = gate_decode(state, property(geom, "info"));
 	if (r)
 		return r;
 	state->busy = strcmp(p->lg_mode, "r0w0e0") != 0;
