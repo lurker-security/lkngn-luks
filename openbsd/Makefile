@@ -82,7 +82,7 @@ test-device: test-device.o device.o
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC}
 
 test-payload: test-payload.o payload.o ${CRYPTO}
-	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} ${LDLIBS}
+	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} ${LDLIBS} -lcrypto
 
 test-tty: test-tty.o
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} -lutil
