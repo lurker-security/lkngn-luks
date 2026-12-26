@@ -28,6 +28,8 @@ sudo make check-installed
 Run the privileged tests on a dedicated host with free `vnd` units.
 `check-root` includes a controlled worker interruption on an unmounted
 disposable disk. `check-installed` uses the full PBKDF benchmark.
+See `openbsd/TESTING.md` for the full cipher and filesystem matrix, the
+extended checks and expected results for the upstream LUKS1 images.
 
 The default prefix is `/usr/local`. Installation provides `sbin/cryptsetup`,
 the non-setuid `libexec/cryptsetup-vnd` helper, `lib/libcryptsetup.a`,
