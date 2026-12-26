@@ -53,7 +53,13 @@ test "$(./cryptsetup luksUUID "$image")" = "$uuid"
 ./cryptsetup luksOpen --test-passphrase -d - --keyfile-offset 6 "$image" < "$key"
 reject open --test-passphrase -d "$key" "$image"
 reject open --test-passphrase --keyfile-offset 6 --keyfile-size 2 -d "$key" "$image"
-reject open --test-passphrase -S 2 --keyfile-offset 6 -d "$key" "$image"
+if ./cryptsetup open --test-passphrase -S 2 -d "$tmp/missing" "$image" > "$tmp/log" 2>&1; then
+	exit 1
+fi
+grep -q 'Key slot 2 is inactive' "$tmp/log"
+if grep -q 'No such file' "$tmp/log"; then
+	exit 1
+fi
 reject open --test-passphrase "$image" accidental-name
 reject open "$image"
 reject open "$image" ../invalid

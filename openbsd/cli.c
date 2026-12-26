@@ -352,7 +352,7 @@ static int open_file(struct crypt_device *cd, const char *name)
 	uint32_t tries = tools_is_stdin(file) && isatty(STDIN_FILENO) ? ARG_UINT32(OPT_TRIES_ID) : 1;
 	struct mapping_paths paths;
 	struct mapping_info info;
-	int r, unit;
+	int r, unit, slot = ARG_INT32(OPT_KEY_SLOT_ID);
 
 	if (name) {
 		r = mapping_paths(&paths, name);
@@ -362,6 +362,11 @@ static int open_file(struct crypt_device *cd, const char *name)
 			return -EACCES;
 	}
 
+	if (slot != CRYPT_ANY_SLOT && crypt_keyslot_status(cd, slot) == CRYPT_SLOT_INACTIVE) {
+		log_err("Key slot %d is inactive.", slot);
+		return -EINVAL;
+	}
+
 	do {
 		char *pass = NULL;
 		size_t len = 0;
@@ -369,8 +374,7 @@ static int open_file(struct crypt_device *cd, const char *name)
 		r = read_secret(cd, file, NULL, false, ARG_UINT64(OPT_KEYFILE_OFFSET_ID),
 				ARG_UINT32(OPT_KEYFILE_SIZE_ID), &pass, &len);
 		if (!r)
-			r = crypt_activate_by_passphrase(cd, name, ARG_INT32(OPT_KEY_SLOT_ID),
-							 pass, len, flags);
+			r = crypt_activate_by_passphrase(cd, name, slot, pass, len, flags);
 		crypt_safe_free(pass);
 		if (r == -EPERM)
 			tools_passphrase_msg(r);
