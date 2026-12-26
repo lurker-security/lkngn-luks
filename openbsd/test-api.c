@@ -107,23 +107,43 @@ static void check_slots(struct crypt_device *cd, const char *image)
 	puts("Binary passphrases and independent keyslots passed");
 }
 
+static void test_iterations(struct crypt_device *cd)
+{
+	struct crypt_pbkdf_type kdf = *crypt_get_pbkdf_type(cd);
+
+	kdf.flags = CRYPT_PBKDF_NO_BENCHMARK;
+	kdf.iterations = 10000;
+	kdf.time_ms = 0;
+	assert(!crypt_set_pbkdf_type(cd, &kdf));
+}
+
+static void check_rotation(struct crypt_device *cd)
+{
+	const char old[] = { 'a', 0, 'b', '\n' };
+	const char key[] = { 1, 0, 2, 0, 3 };
+
+	assert(crypt_keyslot_change_by_passphrase(cd, 0, 5, old, 1, key, sizeof(key)) == -EPERM);
+	assert(crypt_keyslot_change_by_passphrase(cd, 0, 5, old, sizeof(old), key, sizeof(key)) == 5);
+	assert(crypt_activate_by_passphrase(cd, NULL, CRYPT_ANY_SLOT, old, sizeof(old), 0) == -EPERM);
+	assert(crypt_keyslot_change_by_passphrase(cd, 5, 5, key, sizeof(key), old, sizeof(old)) == 5);
+	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_INACTIVE);
+	assert(crypt_keyslot_status(cd, 5) == CRYPT_SLOT_ACTIVE_LAST);
+	assert(crypt_activate_by_passphrase(cd, NULL, 5, old, sizeof(old), 0) == 5);
+	assert(crypt_activate_by_passphrase(cd, NULL, CRYPT_ANY_SLOT, key, sizeof(key), 0) == -EPERM);
+}
+
 static void check_format(void)
 {
 	char image[] = "/tmp/cryptsetup-format.XXXXXXXX";
 	struct crypt_device *cd;
 	struct crypt_type_defaults defaults;
-	struct crypt_pbkdf_type kdf;
 	int fd = mkstemp(image);
 
 	assert(fd >= 0 && !ftruncate(fd, 1024 * 1024));
 	assert(!crypt_init(&cd, image));
 	assert(!crypt_get_type_defaults(CRYPT_LUKS1, &defaults));
 	assert(defaults.key_size == 512 && !strcmp(defaults.cipher, "aes"));
-	kdf = *crypt_get_pbkdf_type(cd);
-	kdf.flags = CRYPT_PBKDF_NO_BENCHMARK;
-	kdf.iterations = 10000;
-	kdf.time_ms = 0;
-	assert(!crypt_set_pbkdf_type(cd, &kdf));
+	test_iterations(cd);
 	assert(crypt_format(cd, CRYPT_LUKS1, defaults.cipher, defaults.cipher_mode,
 			    NULL, NULL, 64, NULL) == -ENOSPC);
 	assert(lseek(fd, 0, SEEK_END) == 1024 * 1024);
@@ -151,6 +171,8 @@ static void check_format(void)
 	assert(!strcmp(crypt_get_cipher_mode(cd), "xts-plain64"));
 	assert(!strcmp(crypt_get_pbkdf_type(cd)->hash, "sha512"));
 	assert(crypt_get_volume_key_size(cd) == 64);
+	test_iterations(cd);
+	check_rotation(cd);
 	crypt_free(cd);
 	assert(!unlink(image));
 	puts("LUKS1 format passed");

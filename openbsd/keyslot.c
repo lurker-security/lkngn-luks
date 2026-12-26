@@ -188,3 +188,61 @@ int crypt_keyslot_destroy(struct crypt_device *cd, int slot)
 	r = destroy_slot(cd, slot);
 	return container_release(cd->dev, r);
 }
+
+static int install_verified(struct crypt_device *cd, int slot, struct volume_key *vk,
+			    const char *pass, size_t len)
+{
+	struct volume_key *check = NULL;
+	int r = set_slot(cd, slot, vk, pass, len);
+
+	if (r < 0)
+		return r;
+	slot = r;
+	r = unlock_slot(cd, slot, pass, len, &check);
+	if (r >= 0 && (crypt_volume_key_length(check) != crypt_volume_key_length(vk) ||
+	    timingsafe_bcmp(crypt_volume_key_get_key(check), crypt_volume_key_get_key(vk),
+			    crypt_volume_key_length(vk))))
+		r = -EIO;
+	crypt_free_volume_key(check);
+	return r;
+}
+
+int crypt_keyslot_change_by_passphrase(struct crypt_device *cd, int old_slot, int new_slot,
+	const char *pass, size_t len, const char *new_pass, size_t new_len)
+{
+	struct volume_key *vk = NULL;
+	int r, spare;
+
+	r = lock_header(cd, O_RDWR, LOCK_EX);
+	if (r < 0)
+		return r;
+	r = unlock_slot(cd, old_slot, pass, len, &vk);
+	if (r < 0)
+		goto out;
+	old_slot = r;
+	/* Refuse an in-place overwrite without a verified replacement. If
+	 * interrupted after this point the replacement may occupy a spare slot. */
+	r = install_verified(cd, new_slot == old_slot ? CRYPT_ANY_SLOT : new_slot,
+			     vk, new_pass, new_len);
+	if (r < 0)
+		goto out;
+	spare = r;
+	r = destroy_slot(cd, old_slot);
+	if (r < 0)
+		goto out;
+	if (new_slot == old_slot) {
+		/* Preserve an explicitly requested slot number without exchanging
+		 * key material offsets or overwriting the only usable credential. */
+		r = install_verified(cd, old_slot, vk, new_pass, new_len);
+		if (r < 0)
+			goto out;
+		r = destroy_slot(cd, spare);
+		if (r < 0)
+			goto out;
+		r = old_slot;
+	} else
+		r = spare;
+out:
+	crypt_free_volume_key(vk);
+	return container_release(cd->dev, r);
+}
