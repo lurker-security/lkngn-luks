@@ -19,7 +19,7 @@ CRYPTO = crypto_gcrypt.o crypto_storage.o crypto_cipher_kernel.o \
 LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_safe_memory.o utils_io.o utils_wipe.o utils_pbkdf.o \
 	utils_benchmark.o utils_keyring.o
-LIBOBJS = deactivate.o active.o activate.o launch.o mapping.o vnd.o context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
+LIBOBJS = deactivate.o active.o activate.o launch.o mapping.o vnd.o context.o header.o backup.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 TOOLS = cli.o utils_tools.o utils_password.o utils_args.o
 OBJS = test-active.o test-sync.o attach.o bridge.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
@@ -64,6 +64,7 @@ test-api: test-api.o libcryptsetup.so.1.0
 check: all test-payload test-device test-api crypto-vectors
 	sh test-images.sh
 	sh test-cli.sh
+	sh test-backup.sh
 	sh test-interrupt.sh
 	./test-payload
 	./test-device

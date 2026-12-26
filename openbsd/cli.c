@@ -29,7 +29,7 @@ static const struct poptOption upstream[] = {
 
 enum action {
 	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8, STATUS = 16, CLOSE = 32, OPEN = 64,
-	ADD = 128, REMOVE = 256, KILL = 512, CHANGE = 1024
+	ADD = 128, REMOVE = 256, KILL = 512, CHANGE = 1024, BACKUP = 2048
 };
 
 #define KEY_INPUT (FORMAT | OPEN | ADD | REMOVE | KILL | CHANGE)
@@ -38,6 +38,7 @@ static const struct {
 	const char *name;
 	enum action action;
 } commands[] = {
+	{ HEADERBACKUP_ACTION, BACKUP },
 	{ REMOVEKEY_ACTION, REMOVE },
 	{ KILLKEY_ACTION, KILL },
 	{ ADDKEY_ACTION, ADD },
@@ -55,6 +56,7 @@ static const struct {
 
 /* Only advertise switches implemented by this backend. */
 static const unsigned allowed[ARRAY_SIZE(upstream)] = {
+	[OPT_HEADER_BACKUP_FILE_ID] = BACKUP,
 	[OPT_NEW_KEY_SLOT_ID] = ADD,
 	[OPT_NEW_KEYFILE_ID] = ADD | CHANGE,
 	[OPT_NEW_KEYFILE_OFFSET_ID] = ADD | CHANGE,
@@ -103,6 +105,7 @@ static int parse(poptContext ctx)
 			poptPrintHelp(ctx, stdout, 0);
 			puts("\nActions\n  luksFormat <file> [keyfile]\n  isLuks <file>"
 			     "\n  luksDump <file>\n  luksUUID <file> [--uuid <uuid>]"
+			     "\n  luksHeaderBackup <file> --header-backup-file <backup>"
 			     "\n  open <file> <name>\n  open --test-passphrase <file>"
 			     "\n  luksAddKey <file> [new-keyfile]"
 			     "\n  luksChangeKey <file> [new-keyfile]"
@@ -469,6 +472,10 @@ static int run(poptContext ctx)
 	if (!r && (action & KEY_INPUT) &&
 	    mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
 		r = -errno;
+	if (!r && action == BACKUP) {
+		r = crypt_header_backup(cd, CRYPT_LUKS1, ARG_STR(OPT_HEADER_BACKUP_FILE_ID));
+		goto out;
+	}
 	if (!r && action == FORMAT)
 		r = format_file(cd, args[2]);
 	else if (!r)
