@@ -264,7 +264,7 @@ int tools_get_key(const char *prompt,
 		  int timeout, int verify, int pwquality,
 		  struct crypt_device *cd)
 {
-	char tmp[PATH_MAX], *backing_file;
+	char tmp[PATH_MAX], *backing_file = NULL;
 	int r = -EINVAL, block;
 
 	block = tools_signals_blocked();
@@ -280,7 +280,9 @@ int tools_get_key(const char *prompt,
 				if (!prompt && !crypt_get_device_name(cd))
 					r = snprintf(tmp, sizeof(tmp), _("Enter passphrase: "));
 				else if (!prompt) {
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 					backing_file = crypt_loop_backing_file(crypt_get_device_name(cd));
+#endif
 					r = snprintf(tmp, sizeof(tmp), _("Enter passphrase for %s: "), backing_file ?: crypt_get_device_name(cd));
 					free(backing_file);
 				}

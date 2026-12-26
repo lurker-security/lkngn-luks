@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Use the system make on OpenBSD.
 LIBDIR = ${.CURDIR}/../lib
-.PATH: ${LIBDIR} ${LIBDIR}/crypto_backend ${LIBDIR}/luks1 ${.CURDIR}/../tests
+.PATH: ${.CURDIR}/../src ${LIBDIR} ${LIBDIR}/crypto_backend ${LIBDIR}/luks1 ${.CURDIR}/../tests
 
+VERSION != sed -n 's/^AC_INIT(.*\[\([^]]*\)\].*/\1/p' ../configure.ac
+CPPFLAGS += -I.. -I../src -DPACKAGE_NAME=\"cryptsetup\" -DPACKAGE_VERSION=\"${VERSION}\"
 CPPFLAGS += -I${LIBDIR} -I/usr/local/include -include openbsd_config.h
 CFLAGS += -Wall -Wextra -Wno-unused-parameter -fPIC -MMD -MP
 LDFLAGS += -L/usr/local/lib
@@ -15,10 +17,11 @@ LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_safe_memory.o utils_io.o utils_wipe.o utils_pbkdf.o \
 	utils_benchmark.o utils_keyring.o
 LIBOBJS = context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
-OBJS = test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
+TOOLS = utils_tools.o utils_password.o utils_args.o
+OBJS = ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
-all: ${LIBS}
+all: ${LIBS} ${TOOLS}
 
 libcryptsetup.a: ${LIBOBJS}
 	rm -f $@

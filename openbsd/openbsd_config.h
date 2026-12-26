@@ -22,6 +22,7 @@
 #define DEFAULT_LUKS1_HASH "sha512"
 #define DEFAULT_LUKS1_ITER_TIME 5000
 #define DEFAULT_KEYFILE_SIZE_MAXKB 8192
+#define DEFAULT_PASSPHRASE_SIZE_MAX 512
 
 /* Constants referenced by the shared PBKDF utility, even for LUKS1. */
 #define DEFAULT_LUKS2_PBKDF "argon2id"

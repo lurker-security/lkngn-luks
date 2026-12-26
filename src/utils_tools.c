@@ -247,6 +247,7 @@ void tools_keyslot_msg(int keyslot, crypt_object_op op)
 		log_verbose(_("Key slot %i removed."), keyslot);
 }
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 void tools_token_msg(int token, crypt_object_op op)
 {
 	if (token < 0)
@@ -287,6 +288,7 @@ void tools_token_error_msg(int error, const char *type, int token, bool pin_prov
 			log_verbose(_("No usable token is available."));
 	}
 }
+#endif
 
 /*
  * Device size string parsing, suffixes:
