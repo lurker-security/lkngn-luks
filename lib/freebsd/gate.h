@@ -26,6 +26,16 @@ struct gate_mapping {
 #define GATE_PREFIX "mapper/"
 #define GATE_KEY_MAX 4096
 
+/* Private socketpair protocol between libcryptsetup and its installed worker. */
+#define GATE_CONTROL_FD 3
+#define GATE_BACKING_FD 4
+#define GATE_PROTOCOL 1
+struct gate_start {
+	uint32_t version;
+	struct gate_mapping map;
+	char key[GATE_KEY_MAX];
+};
+
 struct gate_state {
 	struct gate_mapping map;
 	pid_t worker;
