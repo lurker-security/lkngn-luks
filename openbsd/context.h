@@ -11,6 +11,7 @@ struct crypt_device {
 	struct crypt_pbkdf_type pbkdf;
 	struct volume_key *volume_key;
 	char cipher_spec[LUKS_CIPHERNAME_L + LUKS_CIPHERMODE_L];
+	uint64_t data_offset;
 	bool loaded;
 
 	void (*log)(int level, const char *msg, void *usrptr);

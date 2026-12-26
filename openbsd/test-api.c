@@ -4,6 +4,8 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 #include <libcryptsetup.h>
 
@@ -35,8 +37,47 @@ static void check_header(const char *image)
 	crypt_free(cd);
 }
 
+static void check_format(void)
+{
+	char image[] = "/tmp/cryptsetup-format.XXXXXXXX";
+	struct crypt_device *cd;
+	struct crypt_type_defaults defaults;
+	struct crypt_pbkdf_type kdf;
+	int fd = mkstemp(image);
+
+	assert(fd >= 0 && !ftruncate(fd, 1024 * 1024));
+	assert(!crypt_init(&cd, image));
+	assert(!crypt_get_type_defaults(CRYPT_LUKS1, &defaults));
+	assert(defaults.key_size == 512 && !strcmp(defaults.cipher, "aes"));
+	kdf = *crypt_get_pbkdf_type(cd);
+	kdf.flags = CRYPT_PBKDF_NO_BENCHMARK;
+	kdf.iterations = 10000;
+	kdf.time_ms = 0;
+	assert(!crypt_set_pbkdf_type(cd, &kdf));
+	assert(crypt_format(cd, CRYPT_LUKS1, defaults.cipher, defaults.cipher_mode,
+			    NULL, NULL, 64, NULL) == -ENOSPC);
+	assert(lseek(fd, 0, SEEK_END) == 1024 * 1024);
+	assert(!ftruncate(fd, 8 * 1024 * 1024) && !close(fd));
+	assert(crypt_format(cd, CRYPT_LUKS1, defaults.cipher, defaults.cipher_mode,
+			    NULL, (char[64]){0}, 64, NULL) == -EINVAL);
+	assert(!crypt_format(cd, CRYPT_LUKS1, defaults.cipher, defaults.cipher_mode,
+			     NULL, NULL, 64, NULL));
+	assert(crypt_get_data_offset(cd) == 4096);
+	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_INACTIVE);
+	crypt_free(cd);
+	assert(!crypt_init(&cd, image));
+	assert(!crypt_load(cd, NULL, NULL));
+	assert(!strcmp(crypt_get_cipher_mode(cd), "xts-plain64"));
+	assert(!strcmp(crypt_get_pbkdf_type(cd)->hash, "sha512"));
+	assert(crypt_get_volume_key_size(cd) == 64);
+	crypt_free(cd);
+	assert(!unlink(image));
+	puts("LUKS1 format passed");
+}
+
 int main(int argc, char **argv)
 {
+	check_format();
 	assert(argc > 1);
 	for (int i = 1; i < argc; i++)
 		check_header(argv[i]);

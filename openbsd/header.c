@@ -138,3 +138,97 @@ const char *crypt_keyslot_get_encryption(struct crypt_device *cd, int slot, size
 	*size = cd->hdr.keyBytes;
 	return cd->cipher_spec;
 }
+
+int crypt_get_type_defaults(const char *type, struct crypt_type_defaults *defaults)
+{
+	if (!defaults || !type || strcmp(type, CRYPT_LUKS1))
+		return -EINVAL;
+	*defaults = (struct crypt_type_defaults) {
+		.cipher = DEFAULT_LUKS1_CIPHER,
+		.cipher_mode = DEFAULT_LUKS1_MODE,
+		.hash = DEFAULT_LUKS1_HASH,
+		.key_size = DEFAULT_LUKS1_KEYBITS
+	};
+	return 0;
+}
+
+int crypt_set_data_offset(struct crypt_device *cd, uint64_t offset)
+{
+	if (!cd || cd->loaded || offset > UINT32_MAX ||
+	    offset % (LUKS_ALIGN_KEYSLOTS / SECTOR_SIZE))
+		return -EINVAL;
+	cd->data_offset = offset;
+	return 0;
+}
+
+int crypt_format(struct crypt_device *cd, const char *type, const char *cipher,
+	const char *mode, const char *uuid, const char *key, size_t key_size, void *params)
+{
+	const struct crypt_params_luks1 *p = params;
+	struct crypt_pbkdf_type pbkdf;
+	struct luks_phdr hdr;
+	struct volume_key *vk;
+	uint64_t size, alignment = DEFAULT_DISK_ALIGNMENT;
+	int r;
+
+	if (!cd || !cd->dev || cd->loaded || !type || !cipher || !mode)
+		return -EINVAL;
+	if (strcmp(type, CRYPT_LUKS1) || (p && p->data_device) ||
+	    strcmp(cd->pbkdf.type, CRYPT_KDF_PBKDF2))
+		return -ENOTSUP;
+	if (strlen(cipher) >= LUKS_CIPHERNAME_L || strlen(mode) >= LUKS_CIPHERMODE_L ||
+	    !crypt_is_cipher_valid(cipher) || crypt_is_cipher_null(cipher))
+		return -EINVAL;
+	if (strcmp(mode, "xts-plain64") || (key_size != 32 && key_size != 64))
+		return -ENOTSUP;
+	if (key && !timingsafe_bcmp(key, key + key_size / 2, key_size / 2))
+		return -EINVAL;
+	if (p && p->data_alignment) {
+		if (p->data_alignment > UINT32_MAX || cd->data_offset % p->data_alignment)
+			return -EINVAL;
+		alignment = p->data_alignment * (uint64_t)SECTOR_SIZE;
+	}
+
+	pbkdf = cd->pbkdf;
+	if (p && p->hash)
+		pbkdf.hash = p->hash;
+	if (!pbkdf.hash || strlen(pbkdf.hash) >= LUKS_HASHSPEC_L)
+		return -EINVAL;
+	r = init_pbkdf_type(cd, &pbkdf, CRYPT_LUKS1);
+	if (r < 0)
+		return r;
+	r = crypt_check_cipher(cd, key_size, cipher, mode);
+	if (r < 0)
+		return r;
+	vk = key ? crypt_alloc_volume_key(key_size, key) :
+		   crypt_generate_volume_key(cd, key_size, KEY_QUALITY_KEY);
+	if (!vk)
+		return -ENOMEM;
+
+	r = container_lock(cd->dev, O_RDWR, LOCK_EX);
+	if (r < 0)
+		goto out;
+	r = LUKS_generate_phdr(&hdr, vk, cipher, mode, cd->pbkdf.hash, uuid,
+			       cd->data_offset * SECTOR_SIZE, 0, alignment, cd);
+	if (!r)
+		r = device_size(cd->dev, &size);
+	if (!r && size / SECTOR_SIZE <= hdr.payloadOffset)
+		r = -ENOSPC;
+	if (!r)
+		r = accept_header(cd, &hdr);
+	if (!r)
+		r = LUKS_wipe_header_areas(&hdr, cd);
+	if (!r)
+		r = LUKS_write_phdr(&hdr, cd);
+	r = container_release(cd->dev, r);
+	if (!r) {
+		cd->hdr = hdr;
+		cd->volume_key = vk;
+		vk = NULL;
+	} else
+		cd->loaded = false;
+out:
+	crypt_safe_memzero(&hdr, sizeof(hdr));
+	crypt_free_volume_key(vk);
+	return r;
+}
