@@ -13,6 +13,11 @@
 #include "cryptsetup.h"
 #include "cryptsetup_args.h"
 #include "utils_luks.h"
+#if LUKS1_ONLY
+#include "cryptsetup_luks1.h"
+#else
+#define action_supported(name) true
+#endif
 
 static char *keyfiles[MAX_KEYFILES];
 static char *keyring_links[MAX_KEYRING_LINKS];
@@ -4118,39 +4123,19 @@ static struct action_type {
 	{}
 };
 
-static bool action_supported(const char *name)
-{
-#if LUKS1_ONLY
-	static const char *const actions[] = {
-		OPEN_ACTION, CLOSE_ACTION, STATUS_ACTION, FORMAT_ACTION,
-		ISLUKS_ACTION, LUKSDUMP_ACTION, UUID_ACTION, REPAIR_ACTION,
-		ADDKEY_ACTION, REMOVEKEY_ACTION, CHANGEKEY_ACTION, KILLKEY_ACTION,
-		ERASE_ACTION, HEADERBACKUP_ACTION, HEADERRESTORE_ACTION,
-	};
-	size_t i;
-
-	for (i = 0; i < ARRAY_SIZE(actions); i++)
-		if (!strcmp(actions[i], name))
-			return true;
-	return false;
-#else
-	return true;
-#endif
-}
-
 static void help(poptContext popt_context,
 		 enum poptCallbackReason reason __attribute__((unused)),
 		 struct poptOption *key,
 		 const char *arg __attribute__((unused)),
 		 void *data __attribute__((unused)))
 {
-	const char *path;
-
 	if (key->shortName == '?') {
 		struct action_type *action;
+#if !LUKS1_ONLY
+		const char *path;
 		const struct crypt_pbkdf_type *pbkdf_luks1, *pbkdf_luks2;
-
 		struct crypt_type_defaults luks_defaults = {};
+#endif
 
 		tools_package_version(PACKAGE_NAME, true);
 		poptPrintHelp(popt_context, stdout, 0);
@@ -4180,6 +4165,9 @@ static void help(poptContext popt_context,
 		log_std(_("\nDefault compiled-in metadata format is %s (for luksFormat action).\n"),
 			  crypt_get_default_type());
 
+#if LUKS1_ONLY
+		luks1_print_defaults();
+#else
 		path = crypt_token_external_path();
 		if (path) {
 			log_std(_("\nLUKS2 external token plugin support is enabled.\n"));
@@ -4212,6 +4200,7 @@ static void help(poptContext popt_context,
 			 DEFAULT_RNG);
 #if ENABLE_LUKS_ADJUST_XTS_KEYSIZE && DEFAULT_LUKS1_KEYBITS != 512
 		log_std(_("\tLUKS: Default keysize with XTS mode (two internal keys) will be doubled.\n"));
+#endif
 #endif
 		tools_cleanup();
 		poptFreeContext(popt_context);
@@ -4458,6 +4447,10 @@ int main(int argc, const char **argv)
 	bindtextdomain(PACKAGE, LOCALEDIR);
 	textdomain(PACKAGE);
 
+#if LUKS1_ONLY
+	/* Skip the callback entry. */
+	luks1_filter_options(popt_basic_options + 1);
+#endif
 	popt_context = poptGetContext(PACKAGE, argc, argv, popt_options, 0);
 	if (!popt_context)
 		exit(EXIT_FAILURE);
@@ -4555,9 +4548,7 @@ int main(int argc, const char **argv)
 		      poptGetInvocationName(popt_context));
 
 #if LUKS1_ONLY
-	if (!action_supported(aname) || !device_type ||
-	    (strcmp(device_type, "luks") && strcmp(device_type, "luks1")))
-		usage(popt_context, EXIT_FAILURE, _("This build supports only LUKS1 operations."), aname);
+	luks1_check_options(popt_context, aname, device_type);
 #endif
 
 	if (action_argc < action->required_action_argc)

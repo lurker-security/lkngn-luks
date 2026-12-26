@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+cryptsetup=$1
+
+reject()
+{
+	if "$cryptsetup" --test-args "$@" >/dev/null 2>&1; then
+		echo "Unexpectedly accepted $*" >&2
+		exit 1
+	else
+		[ "$?" -eq 1 ]
+	fi
+}
+
+help=$("$cryptsetup" --help)
+case "$help" in
+	*LUKS2*|*/proc/crypto*|*--allow-discards*) exit 1 ;;
+esac
+"$cryptsetup" --test-args luksFormat --type luks1 -c aes-xts-plain64 -s 512 \
+	--pbkdf pbkdf2 -h sha512 --sector-size 512 --iter-time 5000 image
+"$cryptsetup" --test-args luksOpen --key-file key -r image name
+"$cryptsetup" --test-args luksClose name
+reject luksFormat --type luks2 image
+reject luksFormat --sector-size 4096 image
+reject luksFormat --pbkdf argon2id image
+reject luksOpen --type luks2 image name
+reject open --type plain image name
+reject open --allow-discards image name
+reject close --deferred name
+reject reencrypt image

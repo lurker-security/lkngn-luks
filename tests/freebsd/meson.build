@@ -17,5 +17,6 @@ io_test = executable('gate-io-test', 'io.c', '../../lib/freebsd/io.c',
 test('gate-io', io_test)
 
 if get_option('cryptsetup')
+    test('luks1-options', find_program('options'), args: [cryptsetup])
     test('luks1-images', find_program('luks1-images'), args: [cryptsetup])
 endif
