@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* LUKS1 header access through the public libcryptsetup API. */
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -199,6 +200,8 @@ int crypt_format(struct crypt_device *cd, const char *type, const char *cipher,
 	struct crypt_pbkdf_type pbkdf;
 	struct luks_phdr hdr;
 	struct volume_key *vk;
+	char name[LUKS_CIPHERNAME_L];
+	size_t i;
 	uint64_t size, alignment = DEFAULT_DISK_ALIGNMENT;
 	int r;
 
@@ -208,7 +211,15 @@ int crypt_format(struct crypt_device *cd, const char *type, const char *cipher,
 	    strcmp(cd->pbkdf.type, CRYPT_KDF_PBKDF2))
 		return -ENOTSUP;
 	if (strlen(cipher) >= LUKS_CIPHERNAME_L || strlen(mode) >= LUKS_CIPHERMODE_L ||
-	    !crypt_is_cipher_valid(cipher) || crypt_is_cipher_null(cipher))
+	    !crypt_is_cipher_valid(cipher))
+		return -EINVAL;
+	/* libgcrypt accepts mixed case. Write canonical kernel cipher names
+	 * to new headers, even when the caller supplied an upper-case name. */
+	for (i = 0; cipher[i]; i++)
+		name[i] = tolower((unsigned char)cipher[i]);
+	name[i] = '\0';
+	cipher = name;
+	if (crypt_is_cipher_null(cipher))
 		return -EINVAL;
 	if (strcmp(mode, "xts-plain64") || (key_size != 32 && key_size != 64))
 		return -ENOTSUP;

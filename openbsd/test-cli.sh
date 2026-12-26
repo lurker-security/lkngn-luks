@@ -27,7 +27,7 @@ for invalid in '--type luks2' '--sector-size 4096' '--key-size 257' '--key-slot 
 done
 test "$(sha256 -q "$image")" = "$before"
 ./cryptsetup -q luksFormat --type luks1 --pbkdf pbkdf2 --pbkdf-force-iterations 10000 \
-	--sector-size 512 -S 3 --keyfile-offset 6 "$image" "$key"
+	--cipher AeS-xts-plain64 --sector-size 512 -S 3 --keyfile-offset 6 "$image" "$key"
 ./cryptsetup isLuks "$image"
 ./cryptsetup luksDump "$image" > "$tmp/dump"
 grep -q '^Cipher name:.*aes' "$tmp/dump"
