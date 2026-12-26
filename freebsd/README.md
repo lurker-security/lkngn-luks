@@ -90,6 +90,11 @@ mapping. Mount with `sudo mount.exfat "$dev" "$mnt"` or add `-o ro` for
 read-only access. The local FUSE driver handles the exFAT filesystem.
 The encrypted block device is provided by GEOM in all three cases.
 
+In scripts, wait for the exFAT mount to become visible before creating files.
+`mount.exfat` can return while the underlying directory is still visible.
+The [test helper](../tests/freebsd/mount-exfat.sh) waits for the filesystem
+ID from `stat -f %d` to change.
+
 ## Commands and limits
 
 | Operation | Commands and options |
