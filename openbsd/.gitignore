@@ -5,3 +5,4 @@ test-device
 libcryptsetup.a
 libcryptsetup.so.*
 test-api
+test-payload

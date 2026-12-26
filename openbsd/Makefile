@@ -18,7 +18,7 @@ LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_benchmark.o utils_keyring.o
 LIBOBJS = context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 TOOLS = cli.o utils_tools.o utils_password.o utils_args.o
-OBJS = ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
+OBJS = payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
 all: ${LIBS} cryptsetup
@@ -39,17 +39,21 @@ crypto-vectors: crypto-vectors.o ${CRYPTO}
 test-device: test-device.o device.o
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC}
 
+test-payload: test-payload.o payload.o ${CRYPTO}
+	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} ${LDLIBS}
+
 test-api: test-api.o libcryptsetup.so.1.0
 	${CC} ${LDFLAGS} -o $@ test-api.o -L. -lcryptsetup
 
-check: all test-device test-api crypto-vectors
+check: all test-payload test-device test-api crypto-vectors
 	sh test-images.sh
 	sh test-cli.sh
+	./test-payload
 	./test-device
 	./crypto-vectors
 
 clean:
-	rm -f ${OBJS} cryptsetup ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api
+	rm -f ${OBJS} cryptsetup ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@
