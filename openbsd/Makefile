@@ -8,6 +8,7 @@ LIBDIR = ${.CURDIR}/../lib
 VERSION != sed -n 's/^AC_INIT(.*\[\([^]]*\)\].*/\1/p' ../configure.ac
 CPPFLAGS += -I.. -I../src -DPACKAGE_NAME=\"cryptsetup\" -DPACKAGE_VERSION=\"${VERSION}\"
 CPPFLAGS += -I${LIBDIR} -I/usr/local/include -I/usr/include/fuse -include openbsd_config.h
+CPPFLAGS += -DCRYPTSETUP_VND=\"${LIBEXECDIR}/cryptsetup-vnd\"
 CFLAGS += -Wall -Wextra -Wno-unused-parameter -fPIC -MMD -MP
 LDFLAGS += -L/usr/local/lib
 LDLIBS += -lgcrypt -lpthread
@@ -18,9 +19,9 @@ CRYPTO = crypto_gcrypt.o crypto_storage.o crypto_cipher_kernel.o \
 LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_safe_memory.o utils_io.o utils_wipe.o utils_pbkdf.o \
 	utils_benchmark.o utils_keyring.o
-LIBOBJS = context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
+LIBOBJS = launch.o mapping.o vnd.o context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 TOOLS = cli.o utils_tools.o utils_password.o utils_args.o
-OBJS = attach.o bridge.o mapping.o vnd.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
+OBJS = attach.o bridge.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
 all: cryptsetup-vnd ${LIBS} cryptsetup

@@ -38,6 +38,8 @@ struct mapping_paths {
 };
 
 int bridge_serve(const char *dir, const struct mapping_info *info, int ready);
+int mapping_launch(struct crypt_device *cd, const char *name, const struct volume_key *vk,
+		   uint32_t flags);
 int mapping_paths(struct mapping_paths *paths, const char *name);
 int mapping_lock(void);
 int mapping_mounted(const struct mapping_paths *paths);
