@@ -18,7 +18,10 @@ static void check_unlock(struct crypt_device *cd, const char *keyfile)
 	assert(!crypt_volume_key_get(cd, CRYPT_ANY_SLOT, key, &size, password, length));
 	assert(size == (size_t)crypt_get_volume_key_size(cd));
 	assert(!crypt_volume_key_verify(cd, key, size));
+	assert(!crypt_activate_by_volume_key(cd, NULL, key, size, 0));
+	assert(!crypt_activate_by_keyfile(cd, NULL, CRYPT_ANY_SLOT, keyfile, 0, 0));
 	key[0] ^= 1;
+	assert(crypt_activate_by_volume_key(cd, NULL, key, size, 0) == -EPERM);
 	assert(crypt_volume_key_verify(cd, key, size) == -EPERM);
 	crypt_safe_memzero(key, sizeof(key));
 	password[0] ^= 1;
@@ -80,6 +83,11 @@ static void check_slots(struct crypt_device *cd, const char *image)
 	assert(!crypt_load(cd, NULL, NULL));
 	assert(crypt_volume_key_get(cd, 0, key, &n, first, sizeof(first)) == 0);
 	assert(crypt_volume_key_get(cd, CRYPT_ANY_SLOT, key, &n, second, sizeof(second)) == 7);
+	assert(crypt_activate_by_passphrase(cd, NULL, CRYPT_ANY_SLOT, second, sizeof(second), 0) == 7);
+	assert(crypt_activate_by_passphrase(cd, NULL, 0, second, sizeof(second), 0) == -EPERM);
+	assert(crypt_activate_by_passphrase(cd, "../bad", 7, second, sizeof(second), 0) == -EINVAL);
+	assert(crypt_activate_by_passphrase(cd, NULL, 7, second, sizeof(second),
+					    CRYPT_ACTIVATE_ALLOW_DISCARDS) == -ENOTSUP);
 	assert(crypt_volume_key_get(cd, 0, key, &n, second, sizeof(second)) == -EPERM);
 	crypt_safe_memzero(key, sizeof(key));
 	puts("Binary passphrases and independent keyslots passed");
