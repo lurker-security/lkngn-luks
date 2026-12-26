@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+umask 077
+cryptsetup=$1
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/luks1-keys.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+image=$tmp/image
+truncate -s 16M "$image"
+
+reject_key()
+{
+	if "$cryptsetup" open --test-passphrase "$@" "$image" 2>"$tmp/error"; then
+		echo "Unexpectedly accepted key" >&2
+		exit 1
+	else
+		[ "$?" -eq 2 ] || { cat "$tmp/error" >&2; exit 1; }
+	fi
+}
+
+# Short iteration counts are for disposable test files only.
+printf 'first password' >"$tmp/password"
+printf 'first password\n' | "$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image"
+printf 'wrong password\n' | reject_key
+printf 'first password\n' | "$cryptsetup" open --test-passphrase "$image"
+uuid=$("$cryptsetup" luksUUID "$image")
+[ -n "$uuid" ]
+
+# Exercise every slot, including binary data, offsets and explicit lengths.
+for slot in 1 2 3 4 5 6 7; do
+	printf '\000b\n\377%sx\000' "$slot" >"$tmp/key$slot"
+	"$cryptsetup" -q luksAddKey --pbkdf-force-iterations 1000 -d "$tmp/password" \
+		--new-key-slot "$slot" "$image" "$tmp/key$slot"
+	"$cryptsetup" open --test-passphrase -S "$slot" -d "$tmp/key$slot" "$image"
+done
+reject_key -S 1 -d "$tmp/key7"
+{ printf 'skip'; cat "$tmp/key7"; printf 'tail'; } >"$tmp/padded"
+reject_key -d "$tmp/padded"
+"$cryptsetup" open --test-passphrase --keyfile-offset 4 --keyfile-size 7 \
+	-S 7 -d "$tmp/padded" "$image"
+
+"$cryptsetup" -q luksKillSlot "$image" 6 -d "$tmp/password"
+reject_key -d "$tmp/key6"
+printf 'changed\000key' >"$tmp/changed"
+"$cryptsetup" -q luksChangeKey --pbkdf-force-iterations 1000 -S 5 \
+	-d "$tmp/key5" "$image" "$tmp/changed"
+reject_key -d "$tmp/key5"
+"$cryptsetup" open --test-passphrase -S 5 -d "$tmp/changed" "$image"
+
+"$cryptsetup" luksHeaderBackup "$image" --header-backup-file "$tmp/backup"
+"$cryptsetup" -q luksRemoveKey "$image" "$tmp/changed"
+reject_key -d "$tmp/changed"
+newuuid=$(uuidgen)
+"$cryptsetup" -q luksUUID "$image" --uuid "$newuuid"
+[ "$("$cryptsetup" luksUUID "$image")" = "$newuuid" ]
+"$cryptsetup" -q luksErase "$image"
+if "$cryptsetup" open --test-passphrase -d "$tmp/password" "$image"; then exit 1; fi
+"$cryptsetup" -q luksHeaderRestore "$image" --header-backup-file "$tmp/backup"
+[ "$("$cryptsetup" luksUUID "$image")" = "$uuid" ]
+"$cryptsetup" open --test-passphrase -S 5 -d "$tmp/changed" "$image"
+
+# Separate metadata and an explicit volume key, without a mapped device.
+truncate -s 16M "$tmp/data"
+dd if=/dev/urandom of="$tmp/volume" bs=64 count=1 status=none
+"$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 --header "$tmp/header" \
+	--volume-key-file "$tmp/volume" "$tmp/data" "$tmp/key1"
+"$cryptsetup" open --test-passphrase --header "$tmp/header" \
+	--volume-key-file "$tmp/volume" "$tmp/data"
+"$cryptsetup" -q luksDump --dump-volume-key --volume-key-file "$tmp/export" \
+	-d "$tmp/key1" "$tmp/header"
+cmp "$tmp/volume" "$tmp/export"
