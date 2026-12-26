@@ -13,8 +13,8 @@ gate_close
 identify_worker()
 {
 	geom gate list "mapper/$name" >"$tmp/provider"
-	pid=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v2" {print $5}' "$tmp/provider")
-	unit=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v2" && $4 != 0 {print $3}' "$tmp/provider")
+	pid=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v3" {print $5}' "$tmp/provider")
+	unit=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v3" && $4 != 0 {print $3}' "$tmp/provider")
 	[ "$pid" -gt 1 ] && [ "$unit" -ge 0 ] || fail "Missing worker or vnode disk"
 	[ -c "/dev/md$unit" ] || fail "Missing md$unit"
 	case "$(ps -p "$pid" -o args=)" in

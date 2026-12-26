@@ -41,9 +41,9 @@ static int transfer(int fd, char *data, size_t length, off_t offset, bool write)
 	return 0;
 }
 
-int gate_io_request(const struct gate_io *io, struct g_gate_ctl_io *bio)
+int gate_io_request(struct gate_io *io, struct g_gate_ctl_io *bio)
 {
-	off_t offset = bio->gctl_offset, length = bio->gctl_length;
+	off_t offset = bio->gctl_offset, length = bio->gctl_length, bytes;
 	bool write = bio->gctl_cmd == BIO_WRITE;
 	struct stat st;
 	uint64_t sector;
@@ -65,9 +65,16 @@ int gate_io_request(const struct gate_io *io, struct g_gate_ctl_io *bio)
 	if (write && io->readonly)
 		return EROFS;
 	if (offset < 0 || length <= 0 || MISALIGNED_512(offset) || MISALIGNED_512(length) ||
-	    (uint64_t)length > io->capacity || length > io->length ||
-	    offset > io->length - length)
+	    (uint64_t)length > io->capacity)
 		return EINVAL;
+	if (length > io->length || offset > io->length - length) {
+		/* After a GATE resize, independently check the disk boundary
+		 * on the first request beyond the original payload. */
+		if (ioctl(io->fd, DIOCGMEDIASIZE, &bytes) || bytes <= io->start ||
+		    length > bytes - io->start || offset > bytes - io->start - length)
+			return EINVAL;
+		io->length = bytes - io->start;
+	}
 
 	/* The IV is relative to the decrypted device. Only the physical file
 	 * position includes the LUKS header and keyslots. */

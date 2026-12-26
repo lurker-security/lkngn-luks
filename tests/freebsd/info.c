@@ -39,7 +39,10 @@ int main(void)
 	CHECK(!strcmp(state.map.path, orig.path) && !strcmp(state.map.uuid, orig.uuid));
 	CHECK(!strcmp(state.map.cipher, orig.cipher) && !strcmp(state.map.mode, orig.mode));
 	CHECK(state.map.offset == orig.offset && state.map.key_bytes == orig.key_bytes);
-	CHECK(!state.md.id);
+	CHECK(!state.md.id && state.can_resize);
+	/* An older worker with a fixed I/O boundary. */
+	info[strlen("cryptsetup-LUKS1-v")] = '2';
+	CHECK(!gate_decode(&state, info) && !state.can_resize);
 	md.unit = 37;
 	md.id = UINT64_MAX;
 	CHECK(!gate_encode(&orig, fileno(f), &md, info));

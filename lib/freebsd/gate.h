@@ -49,6 +49,7 @@ struct gate_state {
 	dev_t device;
 	ino_t inode;
 	bool busy;
+	bool can_resize;
 };
 
 struct crypt_device;

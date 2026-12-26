@@ -16,6 +16,6 @@ struct gate_io {
 
 /* GEOM consumes positive errno values in gctl_error. */
 int gate_io_sync(const struct gate_io *io);
-int gate_io_request(const struct gate_io *io, struct g_gate_ctl_io *bio);
+int gate_io_request(struct gate_io *io, struct g_gate_ctl_io *bio);
 
 #endif

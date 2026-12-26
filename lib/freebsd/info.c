@@ -12,7 +12,7 @@
 #include "gate.h"
 #include "crypto_backend/crypto_backend.h"
 
-#define INFO_TAG "cryptsetup-LUKS1-v2"
+#define INFO_TAG "cryptsetup-LUKS1-v3"
 #define LETTERS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 int gate_name(const char *name, char provider[NAME_MAX])
@@ -86,7 +86,8 @@ int gate_decode(struct gate_state *state, const char *info)
 	if (!info || strlcpy(copy, info, sizeof(copy)) >= sizeof(copy))
 		return -ENODEV;
 	tag = strsep(&fields, " ");
-	if (!strcmp(tag, INFO_TAG)) {
+	state->can_resize = !strcmp(tag, INFO_TAG);
+	if (state->can_resize || !strcmp(tag, "cryptsetup-LUKS1-v2")) {
 		if (number(&fields, INT_MAX, &unit) || number(&fields, UINT64_MAX, &id) ||
 		    (unit && !id))
 			return -EINVAL;

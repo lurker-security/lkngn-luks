@@ -93,7 +93,7 @@ static int confine(int ctl, int mdctl, const struct gate_io *io)
 	const cap_ioctl_t gate_ops[] = { G_GATE_CMD_CREATE, G_GATE_CMD_DESTROY,
 					G_GATE_CMD_START, G_GATE_CMD_DONE };
 	const cap_ioctl_t md_ops[] = { MDIOCQUERY, MDIOCDETACH };
-	const cap_ioctl_t flush = DIOCGFLUSH;
+	const cap_ioctl_t disk_ops[] = { DIOCGMEDIASIZE, DIOCGFLUSH };
 
 	cap_rights_init(&rights, CAP_IOCTL, CAP_FLOCK);
 	if (cap_rights_limit(ctl, &rights) ||
@@ -109,13 +109,11 @@ static int confine(int ctl, int mdctl, const struct gate_io *io)
 		if (cap_rights_limit(io->file_fd, &rights))
 			return -errno;
 	}
-	cap_rights_init(&rights, CAP_PREAD);
-	if (!io->readonly) {
-		cap_rights_set(&rights, CAP_PWRITE, CAP_IOCTL);
-		if (cap_ioctls_limit(io->fd, &flush, 1))
-			return -errno;
-	}
-	if (cap_rights_limit(io->fd, &rights) || cap_enter())
+	cap_rights_init(&rights, CAP_PREAD, CAP_IOCTL);
+	if (!io->readonly)
+		cap_rights_set(&rights, CAP_PWRITE);
+	if (cap_ioctls_limit(io->fd, disk_ops, io->readonly ? 1 : ARRAY_SIZE(disk_ops)) ||
+	    cap_rights_limit(io->fd, &rights) || cap_enter())
 		return -errno;
 	return 0;
 }
