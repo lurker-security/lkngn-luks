@@ -16,6 +16,11 @@ io_test = executable('gate-io-test', 'io.c', '../../lib/freebsd/io.c',
     include_directories: includes_lib)
 test('gate-io', io_test)
 
+api_test = executable('luks1-api-test', 'api.c',
+    link_with: libcryptsetup,
+    include_directories: includes_lib)
+test('luks1-api', api_test)
+
 # Explicitly invoked as root, never as part of the regular test suite.
 executable('gate-md-test', 'md.c', '../../lib/freebsd/md.c',
     include_directories: includes_lib)
