@@ -136,9 +136,18 @@ static void check_format(void)
 	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_INACTIVE);
 	check_slots(cd, image);
 	check_keyfiles(cd);
+	assert(crypt_keyslot_destroy(cd, 8) == -EINVAL);
+	assert(crypt_keyslot_destroy(cd, 5) == -EINVAL);
+	assert(!crypt_keyslot_destroy(cd, 4));
+	assert(!crypt_keyslot_destroy(cd, 7));
+	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_ACTIVE_LAST);
+	assert(crypt_keyslot_destroy(cd, 0) == -EPERM);
 	crypt_free(cd);
 	assert(!crypt_init(&cd, image));
 	assert(!crypt_load(cd, NULL, NULL));
+	assert(crypt_keyslot_status(cd, 4) == CRYPT_SLOT_INACTIVE);
+	assert(crypt_keyslot_status(cd, 7) == CRYPT_SLOT_INACTIVE);
+	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_ACTIVE_LAST);
 	assert(!strcmp(crypt_get_cipher_mode(cd), "xts-plain64"));
 	assert(!strcmp(crypt_get_pbkdf_type(cd)->hash, "sha512"));
 	assert(crypt_get_volume_key_size(cd) == 64);

@@ -160,3 +160,31 @@ int crypt_keyslot_add_by_keyfile(struct crypt_device *cd, int slot,
 	return crypt_keyslot_add_by_keyfile_device_offset(cd, slot, file, size, 0,
 							 new_file, new_size, 0);
 }
+
+/* Caller holds the exclusive metadata lock. Keep at least one slot active. */
+static int destroy_slot(struct crypt_device *cd, int slot)
+{
+	struct luks_phdr hdr = cd->hdr;
+	crypt_keyslot_info state = LUKS_keyslot_info(&hdr, slot);
+	int r;
+
+	if (state == CRYPT_SLOT_ACTIVE_LAST)
+		return -EPERM;
+	if (state != CRYPT_SLOT_ACTIVE)
+		return -EINVAL;
+	r = LUKS_del_key(slot, &hdr, cd);
+	if (!r)
+		cd->hdr = hdr;
+	crypt_safe_memzero(&hdr, sizeof(hdr));
+	return r;
+}
+
+int crypt_keyslot_destroy(struct crypt_device *cd, int slot)
+{
+	int r = lock_header(cd, O_RDWR, LOCK_EX);
+
+	if (r < 0)
+		return r;
+	r = destroy_slot(cd, slot);
+	return container_release(cd->dev, r);
+}
