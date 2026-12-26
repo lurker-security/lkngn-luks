@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Usage: filesystems /path/to/cryptsetup [aes|serpent|twofish] [ufs2|ufs1|exfat] [--quick]
 . "$(dirname "$0")/gate-common.sh"
+. "$(dirname "$0")/mount-exfat.sh"
 cipher=${2:-aes}
 fs=${3:-ufs2}
 case "$fs" in
@@ -19,7 +20,7 @@ mount_test()
 {
 	case "$fs" in
 		ufs*) mount -t ufs -o "$1" "$dev" "$mnt" ;;
-		exfat) mount.exfat -o "$1" "$dev" "$mnt" ;;
+		exfat) mount_exfat "$1" "$dev" "$mnt" ;;
 	esac
 	mounted=yes
 }
