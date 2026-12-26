@@ -232,3 +232,21 @@ target. Append `--quick` after the cipher to shorten the test. Scratch
 directories are private to root in `/dev/shm` on Linux and `/var/tmp` on
 FreeBSD. The test creates its own credentials and removes the temporary
 files and mappings when it finishes.
+
+### Verified combinations
+
+FreeBSD 15.2-RELEASE amd64 passed both directions with each of these
+stock Linux builds on x86-64. All 36 round trips used the 5000 ms target
+and covered AES, Serpent and Twofish in XTS-plain64 mode.
+
+| Stock cryptsetup | Linux distributions |
+| --- | --- |
+| 2.7.5 | Debian 13 |
+| 2.8.4 | Ubuntu 26.04.1 LTS, openSUSE Leap 16.1 |
+| 2.8.8 | Gentoo |
+| 2.8.9 | Arch Linux, Fedora 45 |
+
+For a new volume on Linux, specify `luksFormat --type luks1`. Unmount
+and close the volume before copying it to the other system. These tests
+use exFAT for shared filesystem access. The UFS1 and UFS2 mount tests run
+on FreeBSD.
