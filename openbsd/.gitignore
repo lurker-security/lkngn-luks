@@ -11,3 +11,4 @@ test-sync
 test-active
 test-tty
 libcryptsetup.map
+libcryptsetup.pc

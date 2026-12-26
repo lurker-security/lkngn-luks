@@ -2,6 +2,9 @@
 # Use the system make on OpenBSD.
 PREFIX ?= /usr/local
 LIBEXECDIR ?= ${PREFIX}/libexec
+SBINDIR ?= ${PREFIX}/sbin
+LIBDIR ?= ${PREFIX}/lib
+INCLUDEDIR ?= ${PREFIX}/include
 LIBSRC = ${.CURDIR}/../lib
 .PATH: ${.CURDIR}/../src ${LIBSRC} ${LIBSRC}/crypto_backend ${LIBSRC}/luks1 ${.CURDIR}/../tests
 
@@ -27,10 +30,28 @@ TESTOBJS = test-active.o test-sync.o test-tty.o test-payload.o test-api.o \
 OBJS = attach.o bridge.o payload.o ${TOOLS} ${TESTOBJS} ${LIBOBJS}
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
-all: cryptsetup-vnd ${LIBS} cryptsetup
+all: cryptsetup-vnd ${LIBS} cryptsetup libcryptsetup.pc
 
 cryptsetup-vnd: attach.o bridge.o mapping.o vnd.o payload.o ${CRYPTO}
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} ${LDLIBS} -lfuse
+
+libcryptsetup.pc: ${LIBSRC}/libcryptsetup.pc.in Makefile ../configure.ac
+	sed -e 's|@prefix@|${PREFIX}|g' -e 's|@exec_prefix@|$${prefix}|g' \
+	    -e 's|@libdir@|${LIBDIR}|g' -e 's|@includedir@|${INCLUDEDIR}|g' \
+	    -e 's|@LIBCRYPTSETUP_VERSION@|${VERSION:C/-.*//}|g' \
+	    -e 's|@PKGMODULES@|libgcrypt uuid|g' \
+	    -e 's|cryptsetup library|OpenBSD LUKS1 subset of libcryptsetup|' \
+	    ${LIBSRC}/libcryptsetup.pc.in > $@
+	echo 'Libs.private: -lpthread' >> $@
+
+install: all install-helper
+.for dir in ${SBINDIR} ${LIBDIR} ${LIBDIR}/pkgconfig ${INCLUDEDIR}
+	test -d ${DESTDIR}${dir} || install -d -o root -g bin -m 0755 ${DESTDIR}${dir}
+.endfor
+	install -o root -g bin -m 0555 cryptsetup ${DESTDIR}${SBINDIR}/cryptsetup
+	install -o root -g bin -m 0444 ${LIBS} ${DESTDIR}${LIBDIR}/
+	install -o root -g bin -m 0444 ${LIBSRC}/libcryptsetup.h ${DESTDIR}${INCLUDEDIR}/
+	install -o root -g bin -m 0444 libcryptsetup.pc ${DESTDIR}${LIBDIR}/pkgconfig/
 
 install-helper: cryptsetup-vnd
 	test -d ${DESTDIR}${LIBEXECDIR} || install -d -o root -g bin -m 0755 ${DESTDIR}${LIBEXECDIR}
@@ -99,7 +120,7 @@ check-root: all test-sync test-active
 
 clean:
 	rm -f ${OBJS} ${OBJS:.o=.d} ${TESTOBJS:.o=} cryptsetup cryptsetup-vnd \
-	    libcryptsetup.map ${LIBS}
+	    libcryptsetup.map libcryptsetup.pc ${LIBS}
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@
@@ -108,4 +129,4 @@ clean:
 -include ${dep}
 .endfor
 
-.PHONY: install-helper all check check-root clean
+.PHONY: install install-helper all check check-root clean
