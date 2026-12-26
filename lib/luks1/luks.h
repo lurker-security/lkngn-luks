@@ -89,6 +89,7 @@ struct luks_phdr {
 	char		_padding[432];
 };
 
+int LUKS_dump(struct crypt_device *cd, const struct luks_phdr *hdr);
 int LUKS_verify_volume_key(const struct luks_phdr *hdr,
 			   const struct volume_key *vk);
 

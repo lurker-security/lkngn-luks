@@ -12,8 +12,10 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include "internal.h"
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 #include "luks2/luks2_internal.h"
 #include "luks2/hw_opal/hw_opal.h"
+#endif
 
 #ifdef __linux__
 #include <linux/fs.h>
@@ -259,6 +261,7 @@ out:
 	return r;
 }
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 int crypt_wipe(struct crypt_device *cd,
 	const char *dev_path,
 	crypt_wipe_pattern pattern,
@@ -392,3 +395,4 @@ int crypt_wipe_hw_opal(struct crypt_device *cd,
 
 	return LUKS2_wipe_header_areas(cd, hdr);
 }
+#endif

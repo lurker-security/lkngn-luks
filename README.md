@@ -1,6 +1,13 @@
-**FreeBSD port** — See the [native LUKS1 guide](freebsd/README.md) for
-build instructions, supported commands and a UFS2 example. The upstream
-overview below describes the Linux implementation.
+# Native LUKS1 ports for FreeBSD and OpenBSD
+
+The `lurker` branch maintains both ports. The `main` branch tracks upstream
+cryptsetup. Choose the guide for your system to build and test the port.
+
+- [FreeBSD](freebsd/README.md) uses GEOM Gate and includes a UFS2 example.
+- [OpenBSD](openbsd/README.md) uses FUSE and vnode disks for file containers
+  and includes an FFSv2 example.
+
+The upstream documentation below describes the Linux implementation.
 
 ![LUKS logo](https://gitlab.com/cryptsetup/cryptsetup/wikis/luks-logo.png)
 

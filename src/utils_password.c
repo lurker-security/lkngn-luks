@@ -93,6 +93,12 @@ static int tools_check_password(const char *password)
 
 /* Password reading helpers */
 
+#ifdef CRYPTSETUP_USERSPACE_ONLY
+/* The OpenBSD CLI reads a complete canonical line with signals masked
+ * during echo changes. Keep allocation and verification common. */
+int interactive_pass(const char *prompt, char *pass, size_t maxlen, long timeout);
+#else
+
 /* coverity[ -taint_source : arg-1 ] */
 static ssize_t read_tty_eol(int fd, char *pass, size_t maxlen)
 {
@@ -197,6 +203,8 @@ out:
 	return failed;
 }
 
+#endif
+
 static int crypt_get_key_tty(const char *prompt,
 			     char **key, size_t *key_size,
 			     int timeout, int verify)
@@ -264,7 +272,7 @@ int tools_get_key(const char *prompt,
 		  int timeout, int verify, int pwquality,
 		  struct crypt_device *cd)
 {
-	char tmp[PATH_MAX], *backing_file;
+	char tmp[PATH_MAX], *backing_file = NULL;
 	int r = -EINVAL, block;
 
 	block = tools_signals_blocked();
@@ -280,7 +288,9 @@ int tools_get_key(const char *prompt,
 				if (!prompt && !crypt_get_device_name(cd))
 					r = snprintf(tmp, sizeof(tmp), _("Enter passphrase: "));
 				else if (!prompt) {
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 					backing_file = crypt_loop_backing_file(crypt_get_device_name(cd));
+#endif
 					r = snprintf(tmp, sizeof(tmp), _("Enter passphrase for %s: "), backing_file ?: crypt_get_device_name(cd));
 					free(backing_file);
 				}

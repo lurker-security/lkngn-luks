@@ -15,6 +15,7 @@
 #include "af.h"
 #include "internal.h"
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 static void _error_hint(struct crypt_device *ctx, const char *device,
 			const char *cipher, const char *mode, size_t keyLength)
 {
@@ -37,8 +38,9 @@ static void _error_hint(struct crypt_device *ctx, const char *device,
 	else if (!(c = strchr(mode, '-')) || strlen(c) < 4)
 		log_err(ctx, _("Cipher specification should be in [cipher]-[mode]-[iv] format."));
 }
+#endif
 
-#if !USE_GEOM_GATE
+#if USE_DMCRYPT_FALLBACK
 static int LUKS_endec_template(char *src, size_t srcLength,
 			       const char *cipher, const char *cipher_mode,
 			       struct volume_key *vk,
@@ -151,20 +153,19 @@ int LUKS_encrypt_to_storage(char *src, size_t srcLength,
 	r = crypt_storage_init(&s, SECTOR_SIZE, cipher, cipher_mode, crypt_volume_key_get_key(vk),
 			crypt_volume_key_length(vk), false);
 
-	if (r)
+	if (r) {
 		log_dbg(ctx, "Userspace crypto wrapper cannot use %s-%s (%d).",
 			cipher, cipher_mode, r);
-
-#if !USE_GEOM_GATE
-	/* Fallback to old temporary dmcrypt device */
-	if (r == -ENOTSUP || r == -ENOENT)
-		return LUKS_endec_template(src, srcLength, cipher, cipher_mode,
-					   vk, sector, write_blockwise, O_RDWR, ctx);
+#if USE_DMCRYPT_FALLBACK
+		/* Fall back to a temporary dm-crypt device. */
+		if (r == -ENOTSUP || r == -ENOENT)
+			return LUKS_endec_template(src, srcLength, cipher, cipher_mode,
+						   vk, sector, write_blockwise, O_RDWR, ctx);
 #endif
-
-	if (r) {
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 		_error_hint(ctx, device_path(device), cipher, cipher_mode,
 			    crypt_volume_key_length(vk) * 8);
+#endif
 		return r;
 	}
 
@@ -219,20 +220,19 @@ int LUKS_decrypt_from_storage(char *dst, size_t dstLength,
 	r = crypt_storage_init(&s, SECTOR_SIZE, cipher, cipher_mode, crypt_volume_key_get_key(vk),
 			crypt_volume_key_length(vk), false);
 
-	if (r)
+	if (r) {
 		log_dbg(ctx, "Userspace crypto wrapper cannot use %s-%s (%d).",
 			cipher, cipher_mode, r);
-
-#if !USE_GEOM_GATE
-	/* Fallback to old temporary dmcrypt device */
-	if (r == -ENOTSUP || r == -ENOENT)
-		return LUKS_endec_template(dst, dstLength, cipher, cipher_mode,
-					   vk, sector, read_blockwise, O_RDONLY, ctx);
+#if USE_DMCRYPT_FALLBACK
+		/* Fall back to a temporary dm-crypt device. */
+		if (r == -ENOTSUP || r == -ENOENT)
+			return LUKS_endec_template(dst, dstLength, cipher, cipher_mode,
+						   vk, sector, read_blockwise, O_RDONLY, ctx);
 #endif
-
-	if (r) {
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 		_error_hint(ctx, device_path(device), cipher, cipher_mode,
 			   crypt_volume_key_length(vk) * 8);
+#endif
 		return r;
 	}
 

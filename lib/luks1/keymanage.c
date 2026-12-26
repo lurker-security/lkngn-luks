@@ -1245,6 +1245,7 @@ int LUKS_keyslot_set(struct luks_phdr *hdr, int keyslot, int enable, struct cryp
 	return 0;
 }
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 int LUKS1_activate(struct crypt_device *cd,
 		   const char *name,
 		   struct volume_key *vk,
@@ -1266,6 +1267,7 @@ int LUKS1_activate(struct crypt_device *cd,
 
 	return r;
 }
+#endif
 
 int LUKS_wipe_header_areas(struct luks_phdr *hdr,
 	struct crypt_device *ctx)
@@ -1336,5 +1338,50 @@ int LUKS_keyslot_pbkdf(struct luks_phdr *hdr, int keyslot, struct crypt_pbkdf_ty
 	pbkdf->parallel_threads = 0;
 	pbkdf->time_ms = 0;
 	pbkdf->flags = 0;
+	return 0;
+}
+
+int LUKS_dump(struct crypt_device *cd, const struct luks_phdr *hdr)
+{
+	int i;
+
+	log_std(cd, "LUKS header information for %s\n\n", device_path(crypt_metadata_device(cd)));
+	log_std(cd, "Version:       \t%" PRIu16 "\n", hdr->version);
+	log_std(cd, "Cipher name:   \t%s\n", hdr->cipherName);
+	log_std(cd, "Cipher mode:   \t%s\n", hdr->cipherMode);
+	log_std(cd, "Hash spec:     \t%s\n", hdr->hashSpec);
+	log_std(cd, "Payload offset:\t%" PRIu32 "\n", hdr->payloadOffset);
+	log_std(cd, "MK bits:       \t%" PRIu32 "\n", hdr->keyBytes * 8);
+	log_std(cd, "MK digest:     \t");
+	crypt_log_hex(cd, hdr->mkDigest, LUKS_DIGESTSIZE, " ", 0, NULL);
+	log_std(cd, "\n");
+	log_std(cd, "MK salt:       \t");
+	crypt_log_hex(cd, hdr->mkDigestSalt, LUKS_SALTSIZE/2, " ", 0, NULL);
+	log_std(cd, "\n               \t");
+	crypt_log_hex(cd, hdr->mkDigestSalt+LUKS_SALTSIZE/2, LUKS_SALTSIZE/2, " ", 0, NULL);
+	log_std(cd, "\n");
+	log_std(cd, "MK iterations: \t%" PRIu32 "\n", hdr->mkDigestIterations);
+	log_std(cd, "UUID:          \t%s\n\n", hdr->uuid);
+	for(i = 0; i < LUKS_NUMKEYS; i++) {
+		if(hdr->keyblock[i].active == LUKS_KEY_ENABLED) {
+			log_std(cd, "Key Slot %d: ENABLED\n",i);
+			log_std(cd, "\tIterations:         \t%" PRIu32 "\n",
+				hdr->keyblock[i].passwordIterations);
+			log_std(cd, "\tSalt:               \t");
+			crypt_log_hex(cd, hdr->keyblock[i].passwordSalt,
+				 LUKS_SALTSIZE/2, " ", 0, NULL);
+			log_std(cd, "\n\t                      \t");
+			crypt_log_hex(cd, hdr->keyblock[i].passwordSalt +
+				 LUKS_SALTSIZE/2, LUKS_SALTSIZE/2, " ", 0, NULL);
+			log_std(cd, "\n");
+
+			log_std(cd, "\tKey material offset:\t%" PRIu32 "\n",
+				hdr->keyblock[i].keyMaterialOffset);
+			log_std(cd, "\tAF stripes:            \t%" PRIu32 "\n",
+				hdr->keyblock[i].stripes);
+		}
+		else
+			log_std(cd, "Key Slot %d: DISABLED\n", i);
+	}
 	return 0;
 }

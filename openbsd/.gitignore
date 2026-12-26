@@ -1,0 +1,14 @@
+!Makefile
+*.d
+crypto-vectors
+test-device
+libcryptsetup.a
+libcryptsetup.so.*
+test-api
+test-payload
+cryptsetup-vnd
+test-sync
+test-active
+test-tty
+libcryptsetup.map
+libcryptsetup.pc

@@ -38,6 +38,13 @@
 #define LOG_MAX_LEN		4096
 #define MAX_DM_DEPS		32
 
+/* Both BSD mapping backends require a working userspace cipher. */
+#if USE_GEOM_GATE || defined(CRYPTSETUP_USERSPACE_ONLY)
+#define USE_DMCRYPT_FALLBACK 0
+#else
+#define USE_DMCRYPT_FALLBACK 1
+#endif
+
 #define CRYPT_SUBDEV           "SUBDEV" /* prefix for sublayered devices underneath public crypt types */
 #define CRYPT_LUKS2_HW_OPAL    "LUKS2-OPAL" /* dm uuid prefix used for any HW OPAL enabled LUKS2 device */
 
