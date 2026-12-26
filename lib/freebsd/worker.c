@@ -87,7 +87,8 @@ static int prepare(struct gate_start *start, struct gate_io *io, struct g_gate_c
 				  start->key, map->key_bytes, false);
 }
 
-static int confine(int ctl, int mdctl, const struct gate_io *io)
+static int confine_and_create(int ctl, int mdctl, const struct gate_io *io,
+			      struct g_gate_ctl_create *create)
 {
 	cap_rights_t rights;
 	const cap_ioctl_t gate_ops[] = { G_GATE_CMD_CREATE, G_GATE_CMD_DESTROY,
@@ -113,8 +114,21 @@ static int confine(int ctl, int mdctl, const struct gate_io *io)
 	if (!io->readonly)
 		cap_rights_set(&rights, CAP_PWRITE);
 	if (cap_ioctls_limit(io->fd, disk_ops, io->readonly ? 1 : ARRAY_SIZE(disk_ops)) ||
-	    cap_rights_limit(io->fd, &rights) || cap_enter())
+	    cap_rights_limit(io->fd, &rights) || cap_enter() ||
+	    ioctl(ctl, G_GATE_CMD_CREATE, create))
 		return -errno;
+
+	/* Drop CREATE before accepting the first BIO. */
+	if (cap_ioctls_limit(ctl, gate_ops + 1, ARRAY_SIZE(gate_ops) - 1)) {
+		int r = -errno;
+		struct g_gate_ctl_destroy destroy = {
+			.gctl_version = G_GATE_VERSION,
+			.gctl_unit = create->gctl_unit,
+			.gctl_force = 1
+		};
+		ioctl(ctl, G_GATE_CMD_DESTROY, &destroy);
+		return r;
+	}
 	return 0;
 }
 
@@ -261,9 +275,7 @@ int main(void)
 	}
 	r = gate_encode(&start.map, GATE_BACKING_FD, &md, create.gctl_info);
 	if (!r)
-		r = confine(ctl, mdctl, &io);
-	if (!r && ioctl(ctl, G_GATE_CMD_CREATE, &create))
-		r = -errno;
+		r = confine_and_create(ctl, mdctl, &io, &create);
 
 report:
 	do {
