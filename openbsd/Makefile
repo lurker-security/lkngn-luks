@@ -62,6 +62,11 @@ check: all test-payload test-device test-api crypto-vectors
 	./test-device
 	./crypto-vectors
 
+check-root: all
+	cmp -s cryptsetup-vnd ${LIBEXECDIR}/cryptsetup-vnd || \
+		{ echo "Install the matching helper with make install-helper first." >&2; exit 1; }
+	sh test-compat.sh
+
 clean:
 	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload
 
@@ -72,4 +77,4 @@ clean:
 -include ${dep}
 .endfor
 
-.PHONY: install-helper all check clean
+.PHONY: install-helper all check check-root clean
