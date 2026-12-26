@@ -16,6 +16,9 @@
 #include <sys/utsname.h>
 
 #include "internal.h"
+#ifdef CRYPTSETUP_USERSPACE_ONLY
+#include "openbsd/device.h"
+#endif
 #include "utils_storage_wrappers.h"
 
 #define MAX_CAPI_LEN_STR "143" /* for sscanf of crypto API string + 16  + \0 */
@@ -226,11 +229,25 @@ int crypt_keyfile_device_read(struct crypt_device *cd,  const char *keyfile,
 		buflen = key_size;
 
 	regular_file = 0;
+#ifdef CRYPTSETUP_USERSPACE_ONLY
+	/* A regular-file container can itself be supplied as the key input,
+	 * including through aliases or stdin. Do not publish a keyslot whose
+	 * credential is about to be overwritten or is stored in the image. */
+	if (fstat(fd, &st) < 0)
+		goto out;
+	if (S_ISREG(st.st_mode) &&
+	    container_matches(crypt_metadata_device(cd), st.st_dev, st.st_ino)) {
+		log_err(cd, _("Cannot use the container itself as a key file."));
+		goto out;
+	}
+#endif
 	if (keyfile) {
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 		if (stat(keyfile, &st) < 0) {
 			log_err(cd, _("Failed to stat key file."));
 			goto out;
 		}
+#endif
 		if (S_ISREG(st.st_mode)) {
 			regular_file = 1;
 			file_read_size = (uint64_t)st.st_size;

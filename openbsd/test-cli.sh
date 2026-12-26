@@ -21,6 +21,12 @@ reject()
 reject luksFormat -d "$key" "$image"
 : > "$tmp/empty"
 reject luksFormat -q -d "$tmp/empty" "$image"
+ln "$image" "$tmp/alias"
+reject luksFormat -q -d "$tmp/alias" -l 32 --pbkdf-force-iterations 10000 "$image"
+if ./cryptsetup luksFormat -q --pbkdf-force-iterations 10000 -d - -l 32 "$image" \
+    < "$image" > /dev/null 2>&1; then
+	exit 1
+fi
 for invalid in '--type luks2' '--sector-size 4096' '--key-size 257' '--key-slot 8' \
     '--pbkdf argon2id' '--iter-time 0' '--cipher cipher_null-ecb' '--hash nonexistent'; do
 	reject -q luksFormat $invalid -d "$key" "$image"
@@ -58,6 +64,8 @@ printf 'prefix2\000x\377\nyz' > "$new"
 before=$(sha256 -q "$image")
 reject luksAddKey -q -d "$key" --keyfile-offset 6 "$image" "$tmp/empty"
 reject luksChangeKey -q -d "$key" --keyfile-offset 6 "$image" "$tmp/empty"
+reject luksAddKey -q -d "$key" --keyfile-offset 6 --new-keyfile-size 32 \
+	--pbkdf-force-iterations 10000 "$image" "$tmp/alias"
 reject luksAddKey -q --pbkdf-force-iterations 10000 -d "$key" "$image" "$new"
 reject luksAddKey -q --new-key-slot 8 --keyfile-offset 6 -d "$key" "$image" "$new"
 reject luksAddKey -q --new-key-slot 4 -S 0 --keyfile-offset 6 -d "$key" "$image" "$new"
