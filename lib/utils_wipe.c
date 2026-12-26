@@ -11,8 +11,11 @@
 #include <errno.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 #include <linux/fs.h>
+#endif
 #include "internal.h"
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 #include "luks2/luks2_internal.h"
 #include "luks2/hw_opal/hw_opal.h"
 
@@ -40,6 +43,7 @@ static int wipe_zeroout(struct crypt_device *cd, int devfd,
 
 	return 0;
 }
+#endif
 
 /*
  * Wipe using Peter Gutmann method described in
@@ -136,9 +140,11 @@ static int wipe_block(struct crypt_device *cd, int devfd, crypt_wipe_pattern pat
 			return r;
 	}
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 	if (blockdev && pattern == CRYPT_WIPE_ZERO &&
 	    !wipe_zeroout(cd, devfd, offset, wipe_block_size))
 		return 0;
+#endif
 
 	/* Offset can be unaligned to device block size, do not depend on file position. */
 	if (write_lseek_blockwise(devfd, device_block_size, alignment, sf,
@@ -252,6 +258,7 @@ out:
 	return r;
 }
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 int crypt_wipe(struct crypt_device *cd,
 	const char *dev_path,
 	crypt_wipe_pattern pattern,
@@ -385,3 +392,4 @@ int crypt_wipe_hw_opal(struct crypt_device *cd,
 
 	return LUKS2_wipe_header_areas(cd, hdr);
 }
+#endif
