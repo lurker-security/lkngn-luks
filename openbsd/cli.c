@@ -161,8 +161,14 @@ static int read_secret(struct crypt_device *cd, const char *file, const char *pr
 
 	if (offset > INT64_MAX || limit > INT_MAX || ARG_UINT32(OPT_TIMEOUT_ID) > INT_MAX / 1000)
 		return -EINVAL;
+	/* Only defer signals for terminal echo restoration. The keyfile
+	 * reader deliberately retries EINTR and may be waiting on a pipe. */
+	if (tools_is_stdin(file) && isatty(STDIN_FILENO))
+		set_int_handler(0);
 	r = tools_get_key(prompt, key, len, offset, limit, file, ARG_UINT32(OPT_TIMEOUT_ID),
 			  verify, 0, cd);
+	signal(SIGINT, SIG_DFL);
+	signal(SIGTERM, SIG_DFL);
 	if (quit)
 		return -EINTR;
 	if (!r && creating && !*len) {
@@ -249,7 +255,6 @@ static int update_key(struct crypt_device *cd, enum action action, const char *n
 			return -ENOMEM;
 	}
 
-	set_int_handler(0);
 	r = read_secret(cd, ARG_STR(OPT_KEY_FILE_ID), "Enter existing passphrase: ", false,
 			ARG_UINT64(OPT_KEYFILE_OFFSET_ID), ARG_UINT32(OPT_KEYFILE_SIZE_ID), &pass, &len);
 	if (!r && action == ADD) {
@@ -258,10 +263,8 @@ static int update_key(struct crypt_device *cd, enum action action, const char *n
 		pass = NULL;
 	} else if (!r)
 		r = crypt_activate_by_passphrase(cd, NULL, old_slot, pass, len, 0);
-	if (r < 0 || quit) {
+	if (r < 0) {
 		tools_passphrase_msg(r);
-		if (quit)
-			r = -EINTR;
 		goto out;
 	}
 	tools_keyslot_msg(r, UNLOCKED);
@@ -296,7 +299,7 @@ static int verify_remaining(struct crypt_device *cd, int remove, const char *pas
 		if (i == remove || crypt_keyslot_status(cd, i) != CRYPT_SLOT_ACTIVE)
 			continue;
 		r = crypt_activate_by_passphrase(cd, NULL, i, pass, len, 0);
-		if (r != -EPERM || quit)
+		if (r != -EPERM)
 			return r;
 	}
 	return -EPERM;
@@ -324,7 +327,6 @@ static int remove_key(struct crypt_device *cd, enum action action, const char *a
 	}
 
 	if (slot == CRYPT_ANY_SLOT || crypt_keyslot_status(cd, slot) != CRYPT_SLOT_ACTIVE_LAST) {
-		set_int_handler(0);
 		r = read_secret(cd, file, prompt, false, ARG_UINT64(OPT_KEYFILE_OFFSET_ID),
 				ARG_UINT32(OPT_KEYFILE_SIZE_ID), &pass, &len);
 		if (!r && slot == CRYPT_ANY_SLOT)
@@ -332,8 +334,6 @@ static int remove_key(struct crypt_device *cd, enum action action, const char *a
 		else if (!r)
 			r = verify_remaining(cd, slot, pass, len);
 		crypt_safe_free(pass);
-		if (quit)
-			return -EINTR;
 		if (r < 0)
 			return r;
 		tools_keyslot_msg(r, UNLOCKED);
@@ -370,18 +370,11 @@ static int open_file(struct crypt_device *cd, const char *name)
 		char *pass = NULL;
 		size_t len = 0;
 
-		set_int_handler(0);
 		r = read_secret(cd, file, NULL, false, ARG_UINT64(OPT_KEYFILE_OFFSET_ID),
 				ARG_UINT32(OPT_KEYFILE_SIZE_ID), &pass, &len);
-		/* The terminal is restored. Interrupts during key derivation may
-		 * now abort the caller and cancel an unclaimed activation. */
-		signal(SIGINT, SIG_DFL);
-		signal(SIGTERM, SIG_DFL);
-		if (!r && !quit)
+		if (!r)
 			r = crypt_activate_by_passphrase(cd, name, ARG_INT32(OPT_KEY_SLOT_ID),
 							 pass, len, flags);
-		else if (quit)
-			r = -EINTR;
 		crypt_safe_free(pass);
 		if (r == -EPERM)
 			tools_passphrase_msg(r);
@@ -476,10 +469,9 @@ static int run(poptContext ctx)
 	if (!r && (action & KEY_INPUT) &&
 	    mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
 		r = -errno;
-	if (!r && action == FORMAT) {
-		set_int_handler(0);
+	if (!r && action == FORMAT)
 		r = format_file(cd, args[2]);
-	} else if (!r)
+	else if (!r)
 		r = crypt_load(cd, action == IS_LUKS ? NULL : CRYPT_LUKS1, NULL);
 	if (!r && (action == REMOVE || action == KILL))
 		r = remove_key(cd, action, args[2]);
