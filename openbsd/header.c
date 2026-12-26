@@ -6,7 +6,7 @@
 #include <string.h>
 #include "context.h"
 
-static int accept_header(struct crypt_device *cd, const struct luks_phdr *hdr)
+int accept_header(struct crypt_device *cd, const struct luks_phdr *hdr)
 {
 	struct crypt_pbkdf_type pbkdf = cd->pbkdf;
 	int i, r;

@@ -29,7 +29,7 @@ static const struct poptOption upstream[] = {
 
 enum action {
 	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8, STATUS = 16, CLOSE = 32, OPEN = 64,
-	ADD = 128, REMOVE = 256, KILL = 512, CHANGE = 1024, BACKUP = 2048
+	ADD = 128, REMOVE = 256, KILL = 512, CHANGE = 1024, BACKUP = 2048, RESTORE = 4096
 };
 
 #define KEY_INPUT (FORMAT | OPEN | ADD | REMOVE | KILL | CHANGE)
@@ -39,6 +39,7 @@ static const struct {
 	enum action action;
 } commands[] = {
 	{ HEADERBACKUP_ACTION, BACKUP },
+	{ HEADERRESTORE_ACTION, RESTORE },
 	{ REMOVEKEY_ACTION, REMOVE },
 	{ KILLKEY_ACTION, KILL },
 	{ ADDKEY_ACTION, ADD },
@@ -56,7 +57,7 @@ static const struct {
 
 /* Only advertise switches implemented by this backend. */
 static const unsigned allowed[ARRAY_SIZE(upstream)] = {
-	[OPT_HEADER_BACKUP_FILE_ID] = BACKUP,
+	[OPT_HEADER_BACKUP_FILE_ID] = BACKUP | RESTORE,
 	[OPT_NEW_KEY_SLOT_ID] = ADD,
 	[OPT_NEW_KEYFILE_ID] = ADD | CHANGE,
 	[OPT_NEW_KEYFILE_OFFSET_ID] = ADD | CHANGE,
@@ -64,7 +65,7 @@ static const unsigned allowed[ARRAY_SIZE(upstream)] = {
 	[OPT_READONLY_ID] = OPEN,
 	[OPT_TEST_PASSPHRASE_ID] = OPEN,
 	[OPT_TRIES_ID] = OPEN,
-	[OPT_BATCH_MODE_ID] = KEY_INPUT | UUID,
+	[OPT_BATCH_MODE_ID] = KEY_INPUT | UUID | RESTORE,
 	[OPT_CIPHER_ID] = FORMAT,
 	[OPT_HASH_ID] = FORMAT,
 	[OPT_KEY_SIZE_ID] = FORMAT,
@@ -106,6 +107,7 @@ static int parse(poptContext ctx)
 			puts("\nActions\n  luksFormat <file> [keyfile]\n  isLuks <file>"
 			     "\n  luksDump <file>\n  luksUUID <file> [--uuid <uuid>]"
 			     "\n  luksHeaderBackup <file> --header-backup-file <backup>"
+			     "\n  luksHeaderRestore <file> --header-backup-file <backup>"
 			     "\n  open <file> <name>\n  open --test-passphrase <file>"
 			     "\n  luksAddKey <file> [new-keyfile]"
 			     "\n  luksChangeKey <file> [new-keyfile]"
@@ -472,6 +474,13 @@ static int run(poptContext ctx)
 	if (!r && (action & KEY_INPUT) &&
 	    mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
 		r = -errno;
+	if (!r && action == RESTORE) {
+		if (!ARG_SET(OPT_BATCH_MODE_ID))
+			crypt_set_confirm_callback(cd, noDialog, NULL);
+		set_int_block(1);
+		r = crypt_header_restore(cd, CRYPT_LUKS1, ARG_STR(OPT_HEADER_BACKUP_FILE_ID));
+		goto out;
+	}
 	if (!r && action == BACKUP) {
 		r = crypt_header_backup(cd, CRYPT_LUKS1, ARG_STR(OPT_HEADER_BACKUP_FILE_ID));
 		goto out;
