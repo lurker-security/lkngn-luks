@@ -9,6 +9,7 @@
 
 #include "internal.h"
 #include "utils_device_locking.h"
+#include "device.h"
 
 struct device {
 	char *path;
@@ -359,4 +360,23 @@ int device_open_excl(struct crypt_device *cd, struct device *dev, int flags)
 void device_release_excl(struct crypt_device *cd, struct device *dev)
 {
 	device_close(cd, dev);
+}
+
+int freebsd_open_payload(struct crypt_device *cd, struct device *dev, bool readonly)
+{
+	int fd, error;
+
+	fd = open_checked(dev, readonly ? O_RDONLY : O_RDWR);
+	if (fd == -1)
+		return -errno;
+
+	/* A single context may format, add a key and then activate. Drop its
+	 * synchronous metadata descriptor before acquiring the mapping lock. */
+	device_close(cd, dev);
+	if (!lock_exclusive(fd))
+		return fd;
+
+	error = errno;
+	close(fd);
+	return -error;
 }
