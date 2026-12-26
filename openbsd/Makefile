@@ -124,6 +124,13 @@ check-installed: all
 	cmp cryptsetup-vnd ${LIBEXECDIR}/cryptsetup-vnd
 	sh test-defaults.sh ${SBINDIR}/cryptsetup
 
+# Run serially on a dedicated host. Reserve the all-vnd test for an
+# explicit invocation, as it temporarily occupies every free disk.
+check-extended: check-installed
+	sh test-ffs.sh full
+	sh test-exfat.sh full
+	sh test-tree.sh
+
 clean:
 	rm -f ${OBJS} ${OBJS:.o=.d} ${TESTOBJS:.o=} cryptsetup cryptsetup-vnd \
 	    libcryptsetup.map libcryptsetup.pc ${LIBS}
@@ -135,4 +142,4 @@ clean:
 -include ${dep}
 .endfor
 
-.PHONY: install install-helper all check check-root check-installed clean
+.PHONY: install install-helper all check check-root check-installed check-extended clean
