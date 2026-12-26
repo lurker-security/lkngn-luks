@@ -67,6 +67,7 @@ check-root: all
 		{ echo "Install the matching helper with make install-helper first." >&2; exit 1; }
 	sh test-compat.sh
 	sh test-ffs.sh
+	sh test-concurrent.sh
 	sh test-full.sh
 	sh test-exfat.sh
 	sh test-disconnect.sh
