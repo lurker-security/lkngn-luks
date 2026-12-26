@@ -2,6 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 . ./test-root-common.sh
 
+# Fast fixtures by default. The optional full run benchmarks both slots.
+case ${1:-fast} in
+fast) kdf=--pbkdf-force-iterations=10000 ;;
+full) kdf=--iter-time=5000 ;;
+*) exit 1 ;;
+esac
+
 key=$tmp/binary
 image=$tmp/image
 printf 'skip\000bin\nary\377' > "$key"
@@ -22,10 +29,9 @@ check_ffs()
 	cipher=$1
 	version=$2
 	dd if=/dev/zero of="$image" bs=1m seek=33 count=1 2>/dev/null
-	# Short test-only PBKDF for this disposable image.
 	"$crypt" luksFormat -q -c "$cipher-xts-plain64" -s 512 -h sha512 \
-		--pbkdf-force-iterations 10000 -d "$key" --keyfile-offset 4 "$image"
-	"$crypt" luksAddKey -q --pbkdf-force-iterations 10000 -S 7 \
+		"$kdf" -d "$key" --keyfile-offset 4 "$image"
+	"$crypt" luksAddKey -q "$kdf" -S 7 \
 		-d "$key" --keyfile-offset 4 "$image" "$tmp/second"
 	before=$(sha256 -q "$image")
 	expect_error 2 "$crypt" open -d "$key" "$image" "$name"
