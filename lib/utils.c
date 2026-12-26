@@ -393,8 +393,10 @@ int crypt_check_cipher(struct crypt_device *cd,
 	int r;
 	char cipher_spec[2*MAX_CAPI_ONE_LEN], buf[SECTOR_SIZE], *empty_key;
 	struct crypt_storage *s = NULL;
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 	struct volume_key *empty_vk = NULL;
 	struct crypt_storage_wrapper *csw = NULL;
+#endif
 
 	log_dbg(cd, "Checking if cipher %s-%s is usable (storage wrapper).", cipher, cipher_mode);
 
@@ -428,6 +430,7 @@ int crypt_check_cipher(struct crypt_device *cd,
 		r = crypt_storage_decrypt(s, 0, sizeof(buf), buf);
 	}
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 	/* dm-crypt backend requires root access */
 	if (!r || (getuid() || geteuid()))
 		goto out;
@@ -450,11 +453,14 @@ int crypt_check_cipher(struct crypt_device *cd,
 		r = -EIO;
 	else
 		r = 0;
+#endif
 out:
 	crypt_storage_destroy(s);
 	free(empty_key);
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 	crypt_storage_wrapper_destroy(csw);
 	crypt_free_volume_key(empty_vk);
+#endif
 	return r;
 }
 

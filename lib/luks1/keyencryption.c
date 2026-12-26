@@ -15,6 +15,7 @@
 #include "af.h"
 #include "internal.h"
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 static void _error_hint(struct crypt_device *ctx, const char *device,
 			const char *cipher, const char *mode, size_t keyLength)
 {
@@ -125,6 +126,7 @@ static int LUKS_endec_template(char *src, size_t srcLength,
 		dm_remove_device(ctx, name, CRYPT_DEACTIVATE_FORCE);
 	return r;
 }
+#endif
 
 int LUKS_encrypt_to_storage(char *src, size_t srcLength,
 			    const char *cipher,
@@ -145,18 +147,18 @@ int LUKS_encrypt_to_storage(char *src, size_t srcLength,
 	r = crypt_storage_init(&s, SECTOR_SIZE, cipher, cipher_mode, crypt_volume_key_get_key(vk),
 			crypt_volume_key_length(vk), false);
 
-	if (r)
+	if (r) {
 		log_dbg(ctx, "Userspace crypto wrapper cannot use %s-%s (%d).",
 			cipher, cipher_mode, r);
+#ifndef CRYPTSETUP_USERSPACE_ONLY
+		/* Fall back to a temporary dm-crypt device. */
+		if (r == -ENOTSUP || r == -ENOENT)
+			return LUKS_endec_template(src, srcLength, cipher, cipher_mode,
+						   vk, sector, write_blockwise, O_RDWR, ctx);
 
-	/* Fallback to old temporary dmcrypt device */
-	if (r == -ENOTSUP || r == -ENOENT)
-		return LUKS_endec_template(src, srcLength, cipher, cipher_mode,
-					   vk, sector, write_blockwise, O_RDWR, ctx);
-
-	if (r) {
 		_error_hint(ctx, device_path(device), cipher, cipher_mode,
 			    crypt_volume_key_length(vk) * 8);
+#endif
 		return r;
 	}
 
@@ -211,18 +213,18 @@ int LUKS_decrypt_from_storage(char *dst, size_t dstLength,
 	r = crypt_storage_init(&s, SECTOR_SIZE, cipher, cipher_mode, crypt_volume_key_get_key(vk),
 			crypt_volume_key_length(vk), false);
 
-	if (r)
+	if (r) {
 		log_dbg(ctx, "Userspace crypto wrapper cannot use %s-%s (%d).",
 			cipher, cipher_mode, r);
+#ifndef CRYPTSETUP_USERSPACE_ONLY
+		/* Fall back to a temporary dm-crypt device. */
+		if (r == -ENOTSUP || r == -ENOENT)
+			return LUKS_endec_template(dst, dstLength, cipher, cipher_mode,
+						   vk, sector, read_blockwise, O_RDONLY, ctx);
 
-	/* Fallback to old temporary dmcrypt device */
-	if (r == -ENOTSUP || r == -ENOENT)
-		return LUKS_endec_template(dst, dstLength, cipher, cipher_mode,
-					   vk, sector, read_blockwise, O_RDONLY, ctx);
-
-	if (r) {
 		_error_hint(ctx, device_path(device), cipher, cipher_mode,
 			   crypt_volume_key_length(vk) * 8);
+#endif
 		return r;
 	}
 

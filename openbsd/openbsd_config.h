@@ -6,6 +6,8 @@
 #error "Use the upstream build on other systems."
 #endif
 
+#define CRYPTSETUP_USERSPACE_ONLY 1
+
 #define HAVE_SYS_ENDIAN_H 1
 #define HAVE_EXPLICIT_BZERO 1
 #define HAVE_ATTRIBUTE_ZEROCALLUSEDREGS 1

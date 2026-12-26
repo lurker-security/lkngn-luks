@@ -1245,6 +1245,7 @@ int LUKS_keyslot_set(struct luks_phdr *hdr, int keyslot, int enable, struct cryp
 	return 0;
 }
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 int LUKS1_activate(struct crypt_device *cd,
 		   const char *name,
 		   struct volume_key *vk,
@@ -1266,6 +1267,7 @@ int LUKS1_activate(struct crypt_device *cd,
 
 	return r;
 }
+#endif
 
 int LUKS_wipe_header_areas(struct luks_phdr *hdr,
 	struct crypt_device *ctx)
