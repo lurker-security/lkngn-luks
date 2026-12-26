@@ -9,7 +9,24 @@
 #include <string.h>
 #include <libcryptsetup.h>
 
-static void check_header(const char *image)
+static void check_unlock(struct crypt_device *cd, const char *keyfile)
+{
+	char key[64], *password = NULL;
+	size_t size = sizeof(key), length;
+
+	assert(!crypt_keyfile_device_read(cd, keyfile, &password, &length, 0, 0, 0));
+	assert(!crypt_volume_key_get(cd, CRYPT_ANY_SLOT, key, &size, password, length));
+	assert(size == (size_t)crypt_get_volume_key_size(cd));
+	assert(!crypt_volume_key_verify(cd, key, size));
+	key[0] ^= 1;
+	assert(crypt_volume_key_verify(cd, key, size) == -EPERM);
+	crypt_safe_memzero(key, sizeof(key));
+	password[0] ^= 1;
+	assert(crypt_volume_key_get(cd, 0, key, &size, password, length) == -EPERM);
+	crypt_safe_free(password);
+}
+
+static void check_header(const char *image, const char *keyfile)
 {
 	struct crypt_device *cd;
 	struct crypt_pbkdf_type pbkdf;
@@ -34,6 +51,8 @@ static void check_header(const char *image)
 	assert(!crypt_keyslot_area(cd, 0, &offset, &length));
 	assert(offset >= 1024 && offset + length <= 4096 * 512);
 	assert(!crypt_load(cd, NULL, NULL));
+	if (strstr(image, "-xts-plain64-") || strstr(image, "-cbc-essiv-sha256-"))
+		check_unlock(cd, keyfile);
 	crypt_free(cd);
 }
 
@@ -78,9 +97,9 @@ static void check_format(void)
 int main(int argc, char **argv)
 {
 	check_format();
-	assert(argc > 1);
-	for (int i = 1; i < argc; i++)
-		check_header(argv[i]);
-	printf("Read %d upstream LUKS1 headers\n", argc - 1);
+	assert(argc > 2);
+	for (int i = 2; i < argc; i++)
+		check_header(argv[i], argv[1]);
+	printf("Read %d upstream LUKS1 headers\n", argc - 2);
 	return 0;
 }

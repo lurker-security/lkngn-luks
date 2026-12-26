@@ -14,7 +14,7 @@ CRYPTO = crypto_gcrypt.o crypto_storage.o crypto_cipher_kernel.o \
 LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_safe_memory.o utils_io.o utils_wipe.o utils_pbkdf.o \
 	utils_benchmark.o utils_keyring.o
-LIBOBJS = context.o header.o device.o ${CRYPTO} ${LUKS1}
+LIBOBJS = context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 OBJS = test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 

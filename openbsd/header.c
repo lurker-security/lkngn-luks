@@ -232,3 +232,22 @@ out:
 	crypt_free_volume_key(vk);
 	return r;
 }
+
+/* Passphrase prompts and benchmarking can outlive a competing operation.
+ * Revalidate under the same lock used for keyslot I/O and activation. */
+int lock_header(struct crypt_device *cd, int mode, int lock)
+{
+	struct luks_phdr current;
+	int r;
+
+	if (!crypt_get_type(cd))
+		return -EINVAL;
+	r = container_lock(cd->dev, mode, lock);
+	if (r < 0)
+		return r;
+	r = LUKS_read_phdr(&current, 1, 0, cd);
+	if (!r && memcmp(&cd->hdr, &current, sizeof(current)))
+		r = -ESTALE;
+	crypt_safe_memzero(&current, sizeof(current));
+	return r ? container_release(cd->dev, r) : 0;
+}

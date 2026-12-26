@@ -20,4 +20,8 @@ struct crypt_device {
 	void *confirm_usrptr;
 };
 
+int lock_header(struct crypt_device *cd, int mode, int lock);
+int unlock_slot(struct crypt_device *cd, int slot, const char *pass, size_t len,
+		struct volume_key **vk);
+
 #endif
