@@ -6,7 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/disk.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -103,6 +105,7 @@ int main(int argc, char **argv)
 	arc4random_buf(data, sizeof(data));
 	CHECK(pwrite(fd, data, sizeof(data), 512) == sizeof(data));
 	CHECK(pwrite(fd, data, sizeof(data), 48 << 20) == sizeof(data));
+	CHECK(!ioctl(fd, DIOCGFLUSH));
 	close(fd);
 	fd = -1;
 	CHECK(!crypt_deactivate(query, name));

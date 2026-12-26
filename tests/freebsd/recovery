@@ -48,6 +48,11 @@ active=no
 echo "Verified SIGTERM preserves busy devices and closes idle ones"
 
 gate_open -d "$tmp/key"
+# Write new data in this activation. A normal close must not provide an
+# extra flush between this sync and the unexpected loss of the worker.
+dd if=/dev/urandom of="$tmp/data" bs=64k count=4 status=none
+dd if="$tmp/data" of="$dev" bs=64k status=none
+fsync "$dev"
 identify_worker
 kill -KILL "$pid"
 wait_exit
