@@ -8,12 +8,13 @@ if get_option('cryptsetup')
         'utils_luks.c',
         'utils_password.c',
         'utils_progress.c',
-        'utils_reencrypt.c',
-        'utils_reencrypt_luks1.c',
         'utils_tools.c',
         'utils_key_description.c',
         'utils_keyslot_check.c',
     )
+    if not use_geom_gate
+        cryptsetup_files += files('utils_reencrypt.c', 'utils_reencrypt_luks1.c')
+    endif
     cryptsetup_files += lib_tools_files
     cryptsetup_deps = [
         popt,

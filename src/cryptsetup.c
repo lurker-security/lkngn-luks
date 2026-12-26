@@ -3663,7 +3663,11 @@ static int action_token(void)
 
 static int action_reencrypt(void)
 {
+#if LUKS1_ONLY
+	return -ENOTSUP;
+#else
 	return reencrypt(action_argc, action_argv);
+#endif
 }
 
 static int try_change_opal_pin(struct crypt_device *cd,
@@ -4110,6 +4114,26 @@ static struct action_type {
 	{}
 };
 
+static bool action_supported(const char *name)
+{
+#if LUKS1_ONLY
+	static const char *const actions[] = {
+		OPEN_ACTION, CLOSE_ACTION, STATUS_ACTION, FORMAT_ACTION,
+		ISLUKS_ACTION, LUKSDUMP_ACTION, UUID_ACTION, REPAIR_ACTION,
+		ADDKEY_ACTION, REMOVEKEY_ACTION, CHANGEKEY_ACTION, KILLKEY_ACTION,
+		ERASE_ACTION, HEADERBACKUP_ACTION, HEADERRESTORE_ACTION,
+	};
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(actions); i++)
+		if (!strcmp(actions[i], name))
+			return true;
+	return false;
+#else
+	return true;
+#endif
+}
+
 static void help(poptContext popt_context,
 		 enum poptCallbackReason reason __attribute__((unused)),
 		 struct poptOption *key,
@@ -4131,12 +4155,17 @@ static void help(poptContext popt_context,
 			 "<action> is one of:\n"));
 
 		for(action = action_types; action->type; action++)
-			log_std("\t%s %s - %s\n", action->type, _(action->arg_desc), _(action->desc));
+			if (action_supported(action->type))
+				log_std("\t%s %s - %s\n", action->type, _(action->arg_desc), _(action->desc));
 
+#if LUKS1_ONLY
+		log_std(_("\nUse luksOpen and luksClose as aliases for open and close.\n"));
+#else
 		log_std(_("\n"
 			  "You can also use old <action> syntax aliases:\n"
 			  "\topen: create (plainOpen), luksOpen, loopaesOpen, tcryptOpen, bitlkOpen, fvault2Open\n"
 			  "\tclose: remove (plainClose), luksClose, loopaesClose, tcryptClose, bitlkClose, fvault2Close\n"));
+#endif
 		log_std(_("\n"
 			 "<name> is the device to create under %s\n"
 			 "<device> is the encrypted device\n"
@@ -4520,6 +4549,12 @@ int main(int argc, const char **argv)
 	if (!action->type)
 		usage(popt_context, EXIT_FAILURE, _("Unknown action."),
 		      poptGetInvocationName(popt_context));
+
+#if LUKS1_ONLY
+	if (!action_supported(aname) || !device_type ||
+	    (strcmp(device_type, "luks") && strcmp(device_type, "luks1")))
+		usage(popt_context, EXIT_FAILURE, _("This build supports only LUKS1 operations."), aname);
+#endif
 
 	if (action_argc < action->required_action_argc)
 		help_args(action, popt_context);
