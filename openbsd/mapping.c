@@ -4,6 +4,8 @@
 #include <sys/types.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
+#include <miscfs/fuse/fusefs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -66,6 +68,41 @@ int mapping_lock(void)
 	return -error;
 }
 
+/* A dead OpenBSD FUSE mount retains its device minor, which can be
+ * reassigned before unmount. Cleaning up that mount while a new daemon
+ * owns the minor can disconnect the new daemon too. Under the namespace
+ * lock, reject new activations with unmatched mounts or devices. For a
+ * disconnected unmount require that no other FUSE daemon can be affected.
+ * VFS_CONF uses the kernel's dynamic type number, not a fixed fuse ID. */
+int mapping_check_fuse(bool recovering)
+{
+	int mib[4] = { CTL_VFS, VFS_GENERIC, VFS_MAXTYPENUM };
+	struct vfsconf conf;
+	int limit, devices;
+	size_t len = sizeof(limit);
+
+	if (sysctl(mib, 3, &limit, &len, NULL, 0) < 0)
+		return -errno;
+	mib[2] = VFS_CONF;
+	for (mib[3] = 1; mib[3] <= limit; mib[3]++) {
+		len = sizeof(conf);
+		if (sysctl(mib, 4, &conf, &len, NULL, 0) < 0) {
+			if (errno == EOPNOTSUPP)
+				continue;
+			return -errno;
+		}
+		if (strcmp(conf.vfc_name, MOUNT_FUSEFS))
+			continue;
+		mib[1] = conf.vfc_typenum;
+		mib[2] = FUSEFS_OPENDEVS;
+		len = sizeof(devices);
+		if (sysctl(mib, 3, &devices, &len, NULL, 0) < 0)
+			return -errno;
+		return devices == (recovering ? 0 : (int)conf.vfc_refcount) ? 0 : -EBUSY;
+	}
+	return -ENOTSUP;
+}
+
 /* Called with the namespace lock held. Reject ambiguous mount points. */
 int mapping_lookup(struct mapping_paths *paths)
 {
@@ -87,6 +124,29 @@ int mapping_lookup(struct mapping_paths *paths)
 			return -ESTALE;
 	}
 	return unit;
+}
+
+/* An interrupted detach may have left a private mount after releasing a
+ * vnd. Reserve its unit until cleanup to keep crash recovery unambiguous. */
+int mapping_unit_count(int unit)
+{
+	struct statfs *mounts;
+	const char *path, *last;
+	char suffix[16];
+	int i, matches = 0, count = getmntinfo(&mounts, MNT_NOWAIT);
+
+	if (!count)
+		return -EIO;
+	snprintf(suffix, sizeof(suffix), "/%d", unit);
+	for (i = 0; i < count; i++) {
+		path = mounts[i].f_mntonname;
+		if (strncmp(path, MAPPING_ROOT "/", sizeof(MAPPING_ROOT)))
+			continue;
+		last = strchr(path + sizeof(MAPPING_ROOT), '/');
+		if (last && !strcmp(last, suffix))
+			matches++;
+	}
+	return matches;
 }
 
 int mapping_mounted(const struct mapping_paths *paths)

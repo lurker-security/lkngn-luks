@@ -53,6 +53,9 @@ static int start_worker(const struct mapping_paths *paths, struct mapping_info *
 	r = mapping_read(paths, info);
 	if (r < 0)
 		return r;
+	r = mapping_check_fuse(false);
+	if (r < 0)
+		return r;
 	return vnd_attach(paths->disk, info->size, unit);
 }
 
@@ -94,9 +97,18 @@ static int attach(void)
 	r = mapping_lookup(&paths);
 	if (r != -ENODEV)
 		return r >= 0 ? -EEXIST : r;
-	unit = vnd_available(0);
-	if (unit < 0)
-		return unit;
+	r = mapping_check_fuse(false);
+	if (r < 0)
+		return r;
+	unit = -1;
+	do {
+		unit = vnd_available(unit + 1);
+		if (unit < 0)
+			return unit;
+		r = mapping_unit_count(unit);
+		if (r < 0)
+			return r;
+	} while (r);
 	r = mapping_set_unit(&paths, unit);
 	if (r < 0)
 		return r;

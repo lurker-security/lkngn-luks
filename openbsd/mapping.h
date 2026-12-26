@@ -46,6 +46,8 @@ int mapping_paths(struct mapping_paths *paths, const char *name);
 int mapping_set_unit(struct mapping_paths *paths, int unit);
 int mapping_lookup(struct mapping_paths *paths);
 int mapping_lock(void);
+int mapping_check_fuse(bool recovering);
+int mapping_unit_count(int unit);
 int mapping_mounted(const struct mapping_paths *paths);
 int mapping_read(const struct mapping_paths *paths, struct mapping_info *info);
 int mapping_query(const char *name, struct mapping_info *info, int *unit, bool *busy);
