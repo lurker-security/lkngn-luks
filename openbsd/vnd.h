@@ -8,7 +8,8 @@
 #define VND_RAW "/dev/rvnd%dc"
 
 int vnd_find(const char *disk);
-int vnd_attach(const char *disk, off_t size);
+int vnd_available(int first);
+int vnd_attach(const char *disk, off_t size, int unit);
 int vnd_busy(int unit, int control);
 int vnd_detach(const char *disk, int unit);
 

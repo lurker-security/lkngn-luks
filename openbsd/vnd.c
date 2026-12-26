@@ -28,34 +28,42 @@ static int control_fd(int unit)
 	return fd < 0 ? -errno : fd;
 }
 
-/* Query all kernel units through one descriptor as vnconfig -l does. */
+/* VNDIOCGET also returns ENXIO for a configured disk whose backing
+ * filesystem died. An openable control node lets us skip that disk. */
 static int find_unit(const char *disk, int first)
 {
 	struct vnd_user u;
 	int fd, unit, r;
 
-	fd = control_fd(0);
-	if (fd < 0)
-		return fd;
 	for (unit = first; ; unit++) {
+		fd = control_fd(unit);
+		if (fd == -ENOENT || fd == -ENXIO)
+			return disk ? -ENODEV : -ENOSPC;
+		if (fd < 0)
+			return fd;
+
 		memset(&u, 0, sizeof(u));
-		u.vnu_unit = unit;
-		if (ioctl(fd, VNDIOCGET, &u) < 0) {
-			r = errno == ENXIO ? (disk ? -ENODEV : -ENOSPC) : -errno;
-			break;
-		}
-		if (disk ? !strcmp(u.vnu_file, disk) : !u.vnu_file[0]) {
-			r = unit;
-			break;
-		}
+		u.vnu_unit = -1;
+		if (ioctl(fd, VNDIOCGET, &u) < 0)
+			r = errno == ENXIO ? 1 : -errno;
+		else if (disk)
+			r = strcmp(u.vnu_file, disk) != 0;
+		else
+			r = u.vnu_file[0] ? 1 : vnd_busy(unit, fd);
+		close(fd);
+		if (r <= 0)
+			return r < 0 ? r : unit;
 	}
-	close(fd);
-	return r;
 }
 
 int vnd_find(const char *disk)
 {
 	return find_unit(disk, 0);
+}
+
+int vnd_available(int first)
+{
+	return find_unit(NULL, first);
 }
 
 /* VNDIOCCLR protects mounted partitions but can detach an open raw 'c'.
@@ -128,7 +136,7 @@ int vnd_busy(int unit, int control)
 	return open_handles(unit, control, raw.st_rdev, block.st_rdev);
 }
 
-int vnd_attach(const char *disk, off_t size)
+int vnd_attach(const char *disk, off_t size, int unit)
 {
 	struct vnd_ioctl v = {
 		.vnd_file = (char *)disk,
@@ -137,34 +145,28 @@ int vnd_attach(const char *disk, off_t size)
 		.vnd_ntracks = 1,
 		.vnd_type = DTYPE_VND
 	};
-	int fd, r, unit = 0;
+	int fd, r;
 
-	for (;;) {
-		unit = find_unit(NULL, unit);
-		if (unit < 0)
-			return unit;
-		fd = control_fd(unit);
-		if (fd < 0)
-			return fd;
-		r = vnd_busy(unit, fd);
-		if (!r && ioctl(fd, VNDIOCSET, &v) < 0)
-			r = -errno;
-		if (!r && v.vnd_size != size) {
-			ioctl(fd, VNDIOCCLR, &v);
-			r = -EIO;
-		}
-		close(fd);
-		if (!r)
-			return unit;
-		if (r != 1 && r != -EBUSY)
-			return r;
-		unit++;
+	fd = control_fd(unit);
+	if (fd < 0)
+		return fd;
+	r = vnd_busy(unit, fd);
+	if (r > 0)
+		r = -EBUSY;
+	if (!r && ioctl(fd, VNDIOCSET, &v) < 0)
+		r = -errno;
+	if (!r && v.vnd_size != size) {
+		ioctl(fd, VNDIOCCLR, &v);
+		r = -EIO;
 	}
+	close(fd);
+	return r < 0 ? r : unit;
 }
 
 int vnd_detach(const char *disk, int unit)
 {
 	struct vnd_user u = { .vnu_unit = -1 };
+	struct stat st;
 	struct vnd_ioctl v = { 0 };
 	int fd, r;
 
@@ -176,7 +178,9 @@ int vnd_detach(const char *disk, int unit)
 		r = -EBUSY;
 	if (!r && ioctl(fd, VNDIOCGET, &u) < 0)
 		r = -errno;
-	if (!r && strcmp(u.vnu_file, disk))
+	if (!r && stat(disk, &st) < 0)
+		r = -errno;
+	if (!r && (strcmp(u.vnu_file, disk) || st.st_dev != u.vnu_dev || st.st_ino != u.vnu_ino))
 		r = -ESTALE;
 	if (!r && ioctl(fd, VNDIOCCLR, &v) < 0)
 		r = -errno;

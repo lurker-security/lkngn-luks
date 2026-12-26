@@ -16,7 +16,7 @@
 #include "mapping.h"
 
 static int start_worker(const struct mapping_paths *paths, struct mapping_info *info,
-			int lock, pid_t *worker)
+			int lock, int unit, pid_t *worker)
 {
 	int ready[2], r;
 	ssize_t n;
@@ -53,7 +53,7 @@ static int start_worker(const struct mapping_paths *paths, struct mapping_info *
 	r = mapping_read(paths, info);
 	if (r < 0)
 		return r;
-	return vnd_attach(paths->disk, info->size);
+	return vnd_attach(paths->disk, info->size, unit);
 }
 
 static void rollback(const struct mapping_paths *paths, pid_t worker, int unit)
@@ -74,7 +74,7 @@ static int attach(void)
 	struct mapping_info info;
 	struct mapping_paths paths;
 	pid_t worker = -1;
-	int lock, r, ack;
+	int lock, r, ack, unit;
 
 	if (recv(MAPPING_CONTROL_FD, &info, sizeof(info), MSG_WAITALL) != sizeof(info))
 		return -EPIPE;
@@ -93,9 +93,12 @@ static int attach(void)
 	r = vnd_find(paths.disk);
 	if (r != -ENODEV)
 		return r >= 0 ? -EEXIST : r;
+	unit = vnd_available(0);
+	if (unit < 0)
+		return unit;
 	if (mkdir(paths.dir, 0700) < 0)
 		return -errno;
-	r = start_worker(&paths, &info, lock, &worker);
+	r = start_worker(&paths, &info, lock, unit, &worker);
 	if (r < 0) {
 		rollback(&paths, worker, r);
 		return r;
