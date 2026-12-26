@@ -1,0 +1,56 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Use a private, bounded memory disk. Never fill the host filesystem.
+. "$(dirname "$0")/gate-common.sh"
+
+cleanup_disk()
+{
+	if [ "$active" = yes ]; then
+		gate_close
+	fi
+	if [ "$mounted" = yes ]; then
+		unmount_test || fail "Cannot unmount $mnt, preserving $disk"
+	fi
+	mdconfig -d -u "$disk" || fail "Cannot detach $disk"
+	cleanup
+}
+
+verify_data()
+{
+	gate_open --readonly -d "$key"
+	dd if="$dev" of="$tmp/check" bs=1m count=2 status=none
+	cmp "$tmp/data" "$tmp/check"
+	gate_close
+}
+
+key=$tmp/key
+printf 'test-key' >"$key"
+dd if=/dev/urandom of="$tmp/data" bs=1m count=2 status=none
+disk=$(mdconfig -a -t swap -s 64m)
+trap cleanup_disk EXIT
+
+# Caller-provided disk devices must survive closing a mapping.
+image=/dev/$disk
+"$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image" "$key"
+gate_open -d "$key"
+dd if="$tmp/data" of="$dev" bs=1m status=none
+gate_close
+[ -c "$image" ]
+verify_data
+echo "Verified direct disk operation on $disk"
+
+# Reuse only this scratch disk for a small backing filesystem. A sparse
+# container larger than the filesystem must propagate real ENOSPC errors.
+newfs -O 2 "/dev/$disk" >"$tmp/newfs.log"
+mount -t ufs "/dev/$disk" "$mnt"
+mounted=yes
+image=$mnt/container
+truncate -s 128M "$image"
+"$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image" "$key"
+gate_open -d "$key"
+dd if="$tmp/data" of="$dev" bs=1m status=none
+expect_exit 1 dd if=/dev/zero of="$dev" bs=128k seek=16 count=768 status=none
+grep -q 'No space left on device' "$tmp/output"
+gate_close
+verify_data
+echo "Verified backing filesystem ENOSPC and recovery of earlier writes"
