@@ -433,6 +433,11 @@ int crypt_check_cipher(struct crypt_device *cd,
 		r = crypt_storage_decrypt(s, 0, sizeof(buf), buf);
 	}
 
+#if USE_GEOM_GATE
+	/* The worker uses the same userspace crypto backend as the keyslots. */
+	if (r)
+		log_err(cd, _("Cannot use cipher %s with the selected key size and crypto backend."), cipher_spec);
+#else
 	/* dm-crypt backend requires root access */
 	if (!r || (getuid() || geteuid()))
 		goto out;
@@ -455,6 +460,7 @@ int crypt_check_cipher(struct crypt_device *cd,
 		r = -EIO;
 	else
 		r = 0;
+#endif
 out:
 	crypt_storage_destroy(s);
 	free(empty_key);

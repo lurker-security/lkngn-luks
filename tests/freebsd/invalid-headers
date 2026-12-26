@@ -1,0 +1,32 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+umask 077
+cryptsetup=$1
+fixtures=$(dirname "$0")/..
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/luks1-headers.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+image=$tmp/image
+truncate -s 8M "$image"
+printf 'test\n' | "$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image"
+digest=$(sha256 -q "$image")
+
+reject()
+{
+	if "$cryptsetup" -q "$@" >"$tmp/log" 2>&1; then
+		echo "Unexpectedly accepted $*" >&2
+		exit 1
+	else
+		[ "$?" -eq 1 ] || { cat "$tmp/log" >&2; exit 1; }
+	fi
+	[ "$(sha256 -q "$image")" = "$digest" ]
+}
+
+for file in "$fixtures"/evil_hdr-*.xz "$fixtures"/luks2_valid_hdr.img.xz; do
+	xz -dc "$file" >"$tmp/invalid"
+	reject luksHeaderRestore "$image" --header-backup-file "$tmp/invalid"
+done
+reject isLuks "$tmp/invalid"
+printf 'test\n' | reject luksFormat --pbkdf-force-iterations 1000 -c bogus-xts-plain64 "$image"
+grep -q 'bogus-xts-plain64' "$tmp/log"

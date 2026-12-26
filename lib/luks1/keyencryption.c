@@ -24,9 +24,13 @@ static void _error_hint(struct crypt_device *ctx, const char *device,
 	if (snprintf(cipher_spec, sizeof(cipher_spec), "%s-%s", cipher, mode) < 0)
 		return;
 
+#if USE_GEOM_GATE
+	log_err(ctx, _("Cannot use cipher %s for LUKS keyslots on %s."), cipher_spec, device);
+#else
 	log_err(ctx, _("Failed to setup dm-crypt key mapping for device %s.\n"
 			"Check that kernel supports %s cipher (check syslog for more info)."),
 			device, cipher_spec);
+#endif
 
 	if (!strncmp(mode, "xts", 3) && (keyLength != 256 && keyLength != 512))
 		log_err(ctx, _("Key size in XTS mode must be 256 or 512 bits."));
@@ -34,6 +38,7 @@ static void _error_hint(struct crypt_device *ctx, const char *device,
 		log_err(ctx, _("Cipher specification should be in [cipher]-[mode]-[iv] format."));
 }
 
+#if !USE_GEOM_GATE
 static int LUKS_endec_template(char *src, size_t srcLength,
 			       const char *cipher, const char *cipher_mode,
 			       struct volume_key *vk,
@@ -125,6 +130,7 @@ static int LUKS_endec_template(char *src, size_t srcLength,
 		dm_remove_device(ctx, name, CRYPT_DEACTIVATE_FORCE);
 	return r;
 }
+#endif
 
 int LUKS_encrypt_to_storage(char *src, size_t srcLength,
 			    const char *cipher,
@@ -149,10 +155,12 @@ int LUKS_encrypt_to_storage(char *src, size_t srcLength,
 		log_dbg(ctx, "Userspace crypto wrapper cannot use %s-%s (%d).",
 			cipher, cipher_mode, r);
 
+#if !USE_GEOM_GATE
 	/* Fallback to old temporary dmcrypt device */
 	if (r == -ENOTSUP || r == -ENOENT)
 		return LUKS_endec_template(src, srcLength, cipher, cipher_mode,
 					   vk, sector, write_blockwise, O_RDWR, ctx);
+#endif
 
 	if (r) {
 		_error_hint(ctx, device_path(device), cipher, cipher_mode,
@@ -215,10 +223,12 @@ int LUKS_decrypt_from_storage(char *dst, size_t dstLength,
 		log_dbg(ctx, "Userspace crypto wrapper cannot use %s-%s (%d).",
 			cipher, cipher_mode, r);
 
+#if !USE_GEOM_GATE
 	/* Fallback to old temporary dmcrypt device */
 	if (r == -ENOTSUP || r == -ENOENT)
 		return LUKS_endec_template(dst, dstLength, cipher, cipher_mode,
 					   vk, sector, read_blockwise, O_RDONLY, ctx);
+#endif
 
 	if (r) {
 		_error_hint(ctx, device_path(device), cipher, cipher_mode,
