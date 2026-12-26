@@ -1,5 +1,9 @@
 ![LUKS logo](https://gitlab.com/cryptsetup/cryptsetup/wikis/luks-logo.png)
 
+**OpenBSD users** can build the native LUKS1 file-container CLI and library
+with `cd openbsd && make`. See `openbsd/README.md` for dependencies,
+installation and an FFSv2 walkthrough. The upstream Linux documentation follows.
+
 What the ...?
 =============
 **Cryptsetup** is an open-source utility used to conveniently set up disk encryption based
