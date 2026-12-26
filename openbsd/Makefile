@@ -2,12 +2,12 @@
 # Use the system make on OpenBSD.
 PREFIX ?= /usr/local
 LIBEXECDIR ?= ${PREFIX}/libexec
-LIBDIR = ${.CURDIR}/../lib
-.PATH: ${.CURDIR}/../src ${LIBDIR} ${LIBDIR}/crypto_backend ${LIBDIR}/luks1 ${.CURDIR}/../tests
+LIBSRC = ${.CURDIR}/../lib
+.PATH: ${.CURDIR}/../src ${LIBSRC} ${LIBSRC}/crypto_backend ${LIBSRC}/luks1 ${.CURDIR}/../tests
 
 VERSION != sed -n 's/^AC_INIT(.*\[\([^]]*\)\].*/\1/p' ../configure.ac
 CPPFLAGS += -I.. -I../src -DPACKAGE_NAME=\"cryptsetup\" -DPACKAGE_VERSION=\"${VERSION}\"
-CPPFLAGS += -I${LIBDIR} -I/usr/local/include -I/usr/include/fuse -include openbsd_config.h
+CPPFLAGS += -I${LIBSRC} -I/usr/local/include -I/usr/include/fuse -include openbsd_config.h
 CPPFLAGS += -DCRYPTSETUP_VND=\"${LIBEXECDIR}/cryptsetup-vnd\"
 CFLAGS += -Wall -Wextra -Wno-unused-parameter -fPIC -MMD -MP
 LDFLAGS += -L/usr/local/lib
@@ -19,9 +19,12 @@ CRYPTO = crypto_gcrypt.o crypto_storage.o crypto_cipher_kernel.o \
 LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_safe_memory.o utils_io.o utils_wipe.o utils_pbkdf.o \
 	utils_benchmark.o utils_keyring.o
-LIBOBJS = deactivate.o active.o activate.o launch.o mapping.o vnd.o context.o header.o backup.o keyslot.o device.o ${CRYPTO} ${LUKS1}
+LIBOBJS = deactivate.o active.o activate.o launch.o mapping.o vnd.o \
+	context.o header.o backup.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 TOOLS = cli.o terminal.o utils_tools.o utils_password.o utils_args.o
-OBJS = test-tty.o test-active.o test-sync.o attach.o bridge.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
+TESTOBJS = test-active.o test-sync.o test-tty.o test-payload.o test-api.o \
+	test-device.o crypto-vectors.o
+OBJS = attach.o bridge.o payload.o ${TOOLS} ${TESTOBJS} ${LIBOBJS}
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
 all: cryptsetup-vnd ${LIBS} cryptsetup
@@ -42,7 +45,7 @@ libcryptsetup.a: ${LIBOBJS}
 
 # Flatten the upstream symbol versions into one public API list. OpenBSD
 # exports the implemented subset, with no legacy Linux ABI aliases.
-libcryptsetup.map: ${LIBDIR}/libcryptsetup.sym
+libcryptsetup.map: ${LIBSRC}/libcryptsetup.sym
 	awk 'BEGIN { print "{ global:" } \
 	    $$1 ~ /^crypt_[a-z0-9_]+;$$/ && !seen[$$1]++ { print $$1 } \
 	    END { print "local: *; };" }' ${.ALLSRC} > $@
@@ -66,11 +69,10 @@ test-tty: test-tty.o
 test-sync: test-sync.o
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC}
 
-test-active: test-active.o libcryptsetup.so.1.0
-	${CC} ${LDFLAGS} -o $@ test-active.o -L. -lcryptsetup
-
-test-api: test-api.o libcryptsetup.so.1.0
-	${CC} ${LDFLAGS} -o $@ test-api.o -L. -lcryptsetup
+.for test in test-api test-active
+${test}: ${test}.o libcryptsetup.so.1.0
+	${CC} -L. ${LDFLAGS} -o $@ ${test}.o -lcryptsetup
+.endfor
 
 check: all test-tty test-payload test-device test-api crypto-vectors
 	sh test-images.sh
@@ -96,7 +98,8 @@ check-root: all test-sync test-active
 	sh test-disconnect.sh
 
 clean:
-	rm -f ${OBJS} cryptsetup cryptsetup-vnd libcryptsetup.map ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload test-sync test-active test-tty
+	rm -f ${OBJS} ${OBJS:.o=.d} ${TESTOBJS:.o=} cryptsetup cryptsetup-vnd \
+	    libcryptsetup.map ${LIBS}
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@
