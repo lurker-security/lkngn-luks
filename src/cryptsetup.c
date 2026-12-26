@@ -979,7 +979,12 @@ static int action_status(void)
 		if (r < 0)
 			goto out;
 
+#if USE_GEOM_GATE
+		/* The provider retains its type even if the header is detached. */
+		log_std("  type:    %s%s\n", CRYPT_LUKS1, crypt_get_type(cd) ? "" : " (header unavailable)");
+#else
 		log_std("  type:    %s\n", crypt_get_type(cd) ?: "n/a");
+#endif
 
 		/* Print only CRYPT type devices */
 		if (!crypt_get_cipher(cd))
@@ -1032,6 +1037,10 @@ static int action_status(void)
 			log_std("  integrity tag size: %u [bytes] %s\n", ip.tag_size,
 				(cad.flags & CRYPT_ACTIVATE_INLINE_MODE) ? " (inline HW tags)" : "");
 		device = crypt_get_device_name(cd);
+#if USE_GEOM_GATE
+		if (!device)
+			device = "(original path unavailable)";
+#endif
 		log_std("  device:  %s\n", device);
 		if ((backing_file = crypt_loop_backing_file(device))) {
 			log_std("  loop:    %s\n", backing_file);

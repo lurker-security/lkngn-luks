@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+. "$(dirname "$0")/gate-common.sh"
+image="$tmp/space & <special>"
+key=$tmp/key
+printf 'key\000with\nbytes\377' >"$key"
+printf 'key\000with\nbytes\376' >"$tmp/wrong"
+truncate -s 32M "$image"
+"$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image" "$key"
+expect_exit 2 "$cryptsetup" open -d "$tmp/wrong" "$image" "$name"
+expect_exit 1 "$cryptsetup" open -d "$key" "$image" "$name/bad"
+[ ! -e "$dev" ]
+ln "$image" "$tmp/link"
+gate_open -d "$key"
+"$cryptsetup" status "$name" | grep -Fq "$image"
+"$cryptsetup" status "$dev" | grep -Fq 'aes-xts-plain64'
+expect_exit 5 "$cryptsetup" open -d "$key" "$image" "$name"
+expect_exit 5 "$cryptsetup" open -d "$key" "$tmp/link" "$name.other"
+expect_exit 5 "$cryptsetup" open -rd "$key" "$image" "$name.other"
+[ ! -e "$dev.other" ]
+expect_exit 5 "$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image" "$key"
+
+# A replacement at the same path must never receive payload I/O.
+mv "$image" "$tmp/original"
+truncate -s 32M "$image"
+before=$(sha256 -q "$image")
+"$cryptsetup" status "$name" | grep -Fq 'original path unavailable'
+dd if=/dev/urandom of="$tmp/plain" bs=64k count=4 status=none
+dd if="$tmp/plain" of="$dev" bs=64k status=none
+gate_close
+[ "$(sha256 -q "$image")" = "$before" ]
+expect_exit 4 "$cryptsetup" status "$name"
+expect_exit 4 "$cryptsetup" close "$name"
+mv "$tmp/original" "$image"
+gate_open -rd "$key"
+dd if="$dev" of="$tmp/read" bs=64k count=4 status=none
+cmp "$tmp/plain" "$tmp/read"
+gate_close
+
+# Detached headers store data at sector zero by default.
+image=$tmp/payload
+truncate -s 32M "$image"
+"$cryptsetup" -q luksFormat --header "$tmp/header" --pbkdf-force-iterations 1000 "$image" "$key"
+gate_open --header "$tmp/header" -d "$key"
+"$cryptsetup" status "$name" | grep -Fq 'LUKS1 (header unavailable)'
+"$cryptsetup" status --header "$tmp/header" "$name" | grep -Eq 'type: +LUKS1$'
+dd if="$tmp/plain" of="$dev" bs=64k status=none
+gate_close
+dd if="$image" of="$tmp/raw" bs=64k count=4 status=none
+if cmp -s "$tmp/raw" "$tmp/plain"; then fail "Unencrypted backing file"; fi
+gate_open --readonly --header "$tmp/header" -d "$key"
+dd if="$dev" of="$tmp/read" bs=64k count=4 status=none
+cmp "$tmp/plain" "$tmp/read"
+gate_close
+echo "Verified duplicate rejection, backing identity and detached headers"

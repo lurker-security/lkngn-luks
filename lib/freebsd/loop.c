@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* GEOM Gate works directly on the file, including for CLI path reporting. */
+/* Temporary vnode disks are private to the worker. Report the original
+ * backing path, without Linux loop-device discovery. */
 #include <errno.h>
 #include <stddef.h>
 #include "utils_loop.h"
