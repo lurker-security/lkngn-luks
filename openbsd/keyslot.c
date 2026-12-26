@@ -9,9 +9,22 @@
 int unlock_slot(struct crypt_device *cd, int slot, const char *pass, size_t len,
 		struct volume_key **vk)
 {
+	int r;
+
 	if (!pass || slot < CRYPT_ANY_SLOT || slot >= LUKS_NUMKEYS)
 		return -EINVAL;
-	return LUKS_open_key_with_hdr(slot, pass, len, &cd->hdr, vk, cd);
+	/* Keep ENOENT for inactive slots. The crypto backend also returns
+	 * ENOENT when it cannot find a requested algorithm. */
+	if (slot == CRYPT_ANY_SLOT ? !LUKS_keyslot_active_count(&cd->hdr) :
+	    crypt_keyslot_status(cd, slot) < CRYPT_SLOT_ACTIVE)
+		return -ENOENT;
+
+	r = LUKS_open_key_with_hdr(slot, pass, len, &cd->hdr, vk, cd);
+	if (r == -ENOTSUP || r == -ENOENT) {
+		log_err(cd, "Unsupported LUKS1 keyslot cipher %s.", cd->cipher_spec);
+		return -ENOTSUP;
+	}
+	return r;
 }
 
 int crypt_volume_key_get(struct crypt_device *cd, int slot, char *key, size_t *size,

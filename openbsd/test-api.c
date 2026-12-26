@@ -57,6 +57,8 @@ static void check_header(const char *image, const char *keyfile)
 	if (strstr(image, "-xts-plain64-") || strstr(image, "-cbc-essiv-sha256-") ||
 	    strstr(image, "-xts-essiv-wp256-"))
 		check_unlock(cd, keyfile);
+	else if (strstr(image, "-lrw-plain64-"))
+		assert(crypt_activate_by_keyfile(cd, NULL, CRYPT_ANY_SLOT, keyfile, 0, 0) == -ENOTSUP);
 	crypt_free(cd);
 }
 
@@ -87,6 +89,8 @@ static void check_slots(struct crypt_device *cd, const char *image)
 	assert(crypt_keyslot_add_by_volume_key(cd, 8, NULL, 0, first, sizeof(first)) == -EINVAL);
 	assert(crypt_keyslot_add_by_volume_key(cd, 0, NULL, 0, "", 0) == -EINVAL);
 	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_INACTIVE);
+	assert(crypt_activate_by_passphrase(cd, NULL, 0, first, sizeof(first), 0) == -ENOENT);
+	assert(crypt_activate_by_passphrase(cd, NULL, CRYPT_ANY_SLOT, first, sizeof(first), 0) == -ENOENT);
 	assert(crypt_keyslot_add_by_volume_key(cd, CRYPT_ANY_SLOT, NULL, 0,
 					       first, sizeof(first)) == 0);
 	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_ACTIVE_LAST);
