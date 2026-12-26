@@ -37,6 +37,7 @@ struct mapping_paths {
 	char info[sizeof(MAPPING_ROOT) + MAPPING_NAME_LEN + 5];
 };
 
+int bridge_serve(const char *dir, const struct mapping_info *info, int ready);
 int mapping_paths(struct mapping_paths *paths, const char *name);
 int mapping_lock(void);
 int mapping_mounted(const struct mapping_paths *paths);
