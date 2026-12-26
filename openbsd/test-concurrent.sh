@@ -58,6 +58,26 @@ for second in alias copy; do
 	test "$(sha256 -q "$image")" = "$before"
 	test "$(sha256 -q "$tmp/copy")" = "$before"
 done
+
+# Different names must not hide the fact that two opens target one inode.
+"$crypt" open -d "$key" "$image" "$name" > "$tmp/first" 2>&1 &
+pid=$!
+other=0
+"$crypt" open -r -d "$key" "$tmp/alias" "$alias_name" > "$tmp/second" 2>&1 || other=$?
+first=0
+wait "$pid" || first=$?
+(
+	case "$first,$other" in
+	0,5) dev=$(cat "$tmp/first") ;;
+	5,0) name=$alias_name; dev=$(cat "$tmp/second") ;;
+	*) cat "$tmp/first" "$tmp/second" >&2; exit 1 ;;
+	esac
+	check_device
+	close_image
+)
+test ! -e "/var/run/cryptsetup/$name"
+test ! -e "/var/run/cryptsetup/$alias_name"
+test "$(sha256 -q "$image")" = "$before"
 echo "Concurrent opens, hard links, competing metadata edits and concurrent closes passed"
 
 dd if=/dev/urandom of="$tmp/source" bs=1m count=4 2>/dev/null
