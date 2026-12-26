@@ -159,3 +159,67 @@ header, the tool cannot identify the payload. Independently verify the
 target and backup and keep a copy of the damaged image first. Interactive
 formatting, UUID changes and restoration require `YES`. Using `--batch-mode` removes that
 confirmation. LUKS1 has no authenticated header or authenticated payload.
+
+## Storage and privilege model
+
+OpenBSD `vnd(4)` turns a file into a disk. The encryption options of
+`vnconfig(8)` use Blowfish and the `softraid(4)` CRYPTO discipline manages
+its own volumes. Neither interface consumes an existing LUKS1 header and
+keyslots. This port uses `VNDIOCSET` without a kernel encryption key. The
+backing vnode is a private `fuse(4)` file that presents the decrypted sectors.
+
+1. The library locks and validates the regular file. Upstream LUKS1 code
+   handles header encoding, key derivation, anti-forensic splitting,
+   keyslot encryption and volume key verification.
+2. A short-lived root controller reserves a mapping name and a free `vnd`
+   unit. It starts a worker with the open image descriptor. An anonymous
+   local socket pair carries the activation request and key. The key stays
+   out of process arguments, environment variables and mapping metadata.
+3. The worker uses the upstream storage cipher with libgcrypt. Sector zero
+   starts at the LUKS payload offset. Only complete 512-byte sectors are
+   exposed. A private FUSE mount at `/var/run/cryptsetup/NAME/UNIT` serves
+   `disk` and a read-only `info` record. Neither file persists on disk.
+4. The worker runs in `/var/empty` under `chroot` as `nobody` with
+   `pledge("stdio")`. The CLI and helper disable core dumps. The credential
+   reader and worker require locked memory. The kernel handles FFS on the
+   resulting `vnd`. Each open mapping uses one worker and one unit.
+5. Close checks mounts, open partition descriptors and the kernel backing
+   identity before detaching. It checks synchronization before and after
+   detach, unmounts the private filesystem and waits for the worker to exit.
+
+Treat root and members of `operator` as trusted disk readers. OpenBSD's
+standard `vnd` nodes are readable by that group, even if the image file
+itself has mode 0600. Activation checks the standard block and raw nodes
+for overly broad permissions. Restrict group membership and protect the
+helper, its parent directories and the image directory.
+
+Keep the file on local storage. Allow sufficient space for the entire
+container, especially with sparse files. Never truncate, replace or modify
+the backing image externally while open. File locks are advisory. Metadata
+queries and backups can share the image lock. Exclusive metadata changes
+and duplicate mappings are refused, including through hard links.
+
+### Errors and cleanup
+
+- Use `status` and `vnconfig -l` for inspection. Leave the private FUSE mount
+  and `vnd` configuration to cryptsetup. Unmount the inner filesystem and
+  close disk descriptors before calling `close`. Avoid opening new handles
+  during shutdown. Raw handle checks are a snapshot of kernel state.
+- Writes to the image use `O_SYNC`. The worker retains the first I/O error
+  and exposes it through `status`. A current `fsync` failure blocks normal
+  teardown. After an earlier I/O error, `close` can report failure even
+  when the disk was detached. Check `status` before retrying. Resolve the
+  storage problem and check the filesystem before further writes.
+- An interrupted close may have released the disk but left its FUSE mount.
+  Release remaining handles and retry `close`. No force-close option is
+  provided.
+- A worker crash can leave a disconnected mount. OpenBSD can reuse its
+  FUSE device number while the old mount still exists. **Do not start new
+  FUSE sessions during recovery.** First unmount inner filesystems and
+  finish other live FUSE sessions, including other cryptsetup mappings.
+  Retry `close` on the disconnected name. The recovery path requires an
+  idle disk and no open FUSE devices. It returns an error even on successful
+  cleanup because final synchronization could not be verified. Check for
+  an inactive mapping, then reopen read-only and check the filesystem.
+  If an operation remains blocked in the kernel, stop issuing disk commands
+  and use the system console for recovery.
