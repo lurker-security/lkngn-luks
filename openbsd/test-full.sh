@@ -44,6 +44,31 @@ open_image -r -d "$tmp/key" "$image"
 dd if="$raw" of="$tmp/readback" bs=32k count=1 2>/dev/null
 cmp "$tmp/data" "$tmp/readback"
 close_image
+
+# Keep the header and slot 0 of the first image, with sparse unused slots.
+# Failed writes to new key material must not publish a slot or erase slot 0.
+rm "$image"
+image=$tmp/outer/metadata
+dd if="$tmp/inner" of="$image" bs=256k count=1 2>/dev/null
+perl -e 'truncate($ARGV[0], 18 * 1024 * 1024) or die $!' "$image"
+dd if=/dev/urandom of="$tmp/new" bs=63 count=1 2>/dev/null
+"$crypt" open --test-passphrase -S 0 -d "$tmp/key" "$image"
+dd if="$image" of="$tmp/original" bs=256k count=1 2>/dev/null
+expect_error 1 dd if=/dev/zero of="$tmp/outer/fill" bs=32k count=768
+grep -q 'No space left' "$tmp/out"
+for action in luksAddKey luksChangeKey; do
+	expect_error 1 "$crypt" "$action" -q --pbkdf-force-iterations 10000 \
+	    -d "$tmp/key" "$image" "$tmp/new"
+	grep -q 'IO error while encrypting keyslot' "$tmp/out"
+	dd if="$image" of="$tmp/after" bs=256k count=1 2>/dev/null
+	cmp "$tmp/original" "$tmp/after"
+	"$crypt" open --test-passphrase -S 0 -d "$tmp/key" "$image"
+	expect_error 2 "$crypt" open --test-passphrase -d "$tmp/new" "$image"
+done
+rm "$tmp/outer/fill"
+"$crypt" luksAddKey -q --pbkdf-force-iterations 10000 -d "$tmp/key" "$image" "$tmp/new"
+"$crypt" open --test-passphrase -S 1 -d "$tmp/new" "$image"
+echo "Failed keyslot writes on a full filesystem preserved the original header and credential, then recovered"
 umount "$tmp/outer"
 echo "Inner FFS and sparse backing store exhaustion checks passed"
 
