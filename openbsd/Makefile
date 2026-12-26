@@ -14,8 +14,8 @@ CRYPTO = crypto_gcrypt.o crypto_storage.o crypto_cipher_kernel.o \
 LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_safe_memory.o utils_io.o utils_wipe.o utils_pbkdf.o \
 	utils_benchmark.o utils_keyring.o
-LIBOBJS = context.o device.o ${CRYPTO} ${LUKS1}
-OBJS = ${LIBOBJS} test-device.o crypto-vectors.o
+LIBOBJS = context.o header.o device.o ${CRYPTO} ${LUKS1}
+OBJS = test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
 all: ${LIBS}
@@ -33,12 +33,16 @@ crypto-vectors: crypto-vectors.o ${CRYPTO}
 test-device: test-device.o device.o
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC}
 
-check: all test-device crypto-vectors
+test-api: test-api.o libcryptsetup.so.1.0
+	${CC} ${LDFLAGS} -o $@ test-api.o -L. -lcryptsetup
+
+check: all test-device test-api crypto-vectors
+	sh test-images.sh
 	./test-device
 	./crypto-vectors
 
 clean:
-	rm -f ${OBJS} ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device
+	rm -f ${OBJS} ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@
