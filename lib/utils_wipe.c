@@ -11,10 +11,12 @@
 #include <errno.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
-#include <linux/fs.h>
 #include "internal.h"
 #include "luks2/luks2_internal.h"
 #include "luks2/hw_opal/hw_opal.h"
+
+#ifdef __linux__
+#include <linux/fs.h>
 
 /* block device zeroout ioctls, introduced in Linux kernel 3.7 */
 #ifndef BLKZEROOUT
@@ -40,6 +42,7 @@ static int wipe_zeroout(struct crypt_device *cd, int devfd,
 
 	return 0;
 }
+#endif
 
 /*
  * Wipe using Peter Gutmann method described in
@@ -136,9 +139,13 @@ static int wipe_block(struct crypt_device *cd, int devfd, crypt_wipe_pattern pat
 			return r;
 	}
 
+#ifdef __linux__
 	if (blockdev && pattern == CRYPT_WIPE_ZERO &&
 	    !wipe_zeroout(cd, devfd, offset, wipe_block_size))
 		return 0;
+#else
+	UNUSED(blockdev);
+#endif
 
 	/* Offset can be unaligned to device block size, do not depend on file position. */
 	if (write_lseek_blockwise(devfd, device_block_size, alignment, sf,
