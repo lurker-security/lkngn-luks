@@ -18,10 +18,10 @@ LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_benchmark.o utils_keyring.o
 LIBOBJS = context.o header.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 TOOLS = cli.o utils_tools.o utils_password.o utils_args.o
-OBJS = payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
+OBJS = vnd.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
-all: ${LIBS} cryptsetup
+all: vnd.o ${LIBS} cryptsetup
 
 cryptsetup: ${TOOLS} libcryptsetup.a
 	${CC} ${LDFLAGS} -o $@ ${TOOLS} libcryptsetup.a ${LDLIBS} -luuid -lpopt

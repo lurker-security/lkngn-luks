@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/* Native vnode disk control. No kernel encryption or loop devices. */
+
+#include <sys/types.h>
+#include <sys/disklabel.h>
+#include <sys/file.h>
+#include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <sys/sysctl.h>
+#include <dev/vndioctl.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "libcryptsetup_macros.h"
+#include "vnd.h"
+
+static int control_fd(int unit)
+{
+	char path[64];
+	int fd;
+
+	snprintf(path, sizeof(path), VND_RAW, unit);
+	fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+	return fd < 0 ? -errno : fd;
+}
+
+/* Query all kernel units through one descriptor as vnconfig -l does. */
+static int find_unit(const char *disk, int first)
+{
+	struct vnd_user u;
+	int fd, unit, r;
+
+	fd = control_fd(0);
+	if (fd < 0)
+		return fd;
+	for (unit = first; ; unit++) {
+		memset(&u, 0, sizeof(u));
+		u.vnu_unit = unit;
+		if (ioctl(fd, VNDIOCGET, &u) < 0) {
+			r = errno == ENXIO ? (disk ? -ENODEV : -ENOSPC) : -errno;
+			break;
+		}
+		if (disk ? !strcmp(u.vnu_file, disk) : !u.vnu_file[0]) {
+			r = unit;
+			break;
+		}
+	}
+	close(fd);
+	return r;
+}
+
+int vnd_find(const char *disk)
+{
+	return find_unit(disk, 0);
+}
+
+/* VNDIOCCLR protects mounted partitions but can detach an open raw 'c'.
+ * Check the entire unit, including descriptors in the calling process. */
+static int open_handles(int unit, int control, dev_t raw, dev_t block)
+{
+	int mib[] = { CTL_KERN, KERN_FILE, KERN_FILE_BYPID, -1, sizeof(struct kinfo_file), 0 };
+	struct kinfo_file *files, *f;
+	size_t bytes, i;
+	int r, retries = 3;
+	pid_t self = getpid();
+
+	for (;;) {
+		mib[5] = 0;
+		if (sysctl(mib, 6, NULL, &bytes, NULL, 0) < 0)
+			return -errno;
+		files = malloc(bytes);
+		if (!files)
+			return -ENOMEM;
+		mib[5] = bytes / sizeof(*files);
+		if (sysctl(mib, 6, files, &bytes, NULL, 0) == 0)
+			break;
+		r = -errno;
+		free(files);
+		if (r != -ENOMEM || !--retries)
+			return r;
+	}
+	r = 0;
+	for (i = 0; i < bytes / sizeof(*files); i++) {
+		f = &files[i];
+		if (f->f_type != DTYPE_VNODE || (f->p_pid == (uint32_t)self && f->fd_fd == control))
+			continue;
+		if ((int)DISKUNIT(f->va_rdev) != unit)
+			continue;
+		if ((S_ISCHR(f->va_mode) && major(f->va_rdev) == major(raw)) ||
+		    (S_ISBLK(f->va_mode) && major(f->va_rdev) == major(block))) {
+			r = 1;
+			break;
+		}
+	}
+	free(files);
+	return r;
+}
+
+int vnd_busy(int unit, int control)
+{
+	struct stat raw, block;
+	struct statfs *mounts;
+	char path[64];
+	int count, i, n;
+
+	snprintf(path, sizeof(path), VND_RAW, unit);
+	if (stat(path, &raw) < 0)
+		return -errno;
+	snprintf(path, sizeof(path), VND_BLOCK, unit);
+	if (stat(path, &block) < 0)
+		return -errno;
+	if (!S_ISBLK(block.st_mode) || !S_ISCHR(raw.st_mode))
+		return -ENODEV;
+	n = snprintf(path, sizeof(path), "/dev/vnd%d", unit);
+	count = getmntinfo(&mounts, MNT_NOWAIT);
+	if (!count)
+		return -EIO;
+	for (i = 0; i < count; i++) {
+		const char *src = mounts[i].f_mntfromname;
+
+		if (!strncmp(src, path, n) && src[n] && !src[n + 1])
+			return 1;
+	}
+	return open_handles(unit, control, raw.st_rdev, block.st_rdev);
+}
+
+int vnd_attach(const char *disk, off_t size)
+{
+	struct vnd_ioctl v = {
+		.vnd_file = (char *)disk,
+		.vnd_secsize = SECTOR_SIZE,
+		.vnd_nsectors = 100,
+		.vnd_ntracks = 1,
+		.vnd_type = DTYPE_VND
+	};
+	int fd, r, unit = 0;
+
+	for (;;) {
+		unit = find_unit(NULL, unit);
+		if (unit < 0)
+			return unit;
+		fd = control_fd(unit);
+		if (fd < 0)
+			return fd;
+		r = vnd_busy(unit, fd);
+		if (!r && ioctl(fd, VNDIOCSET, &v) < 0)
+			r = -errno;
+		if (!r && v.vnd_size != size) {
+			ioctl(fd, VNDIOCCLR, &v);
+			r = -EIO;
+		}
+		close(fd);
+		if (!r)
+			return unit;
+		if (r != 1 && r != -EBUSY)
+			return r;
+		unit++;
+	}
+}
+
+int vnd_detach(const char *disk, int unit)
+{
+	struct vnd_user u = { .vnu_unit = -1 };
+	struct vnd_ioctl v = { 0 };
+	int fd, r;
+
+	fd = control_fd(unit);
+	if (fd < 0)
+		return fd;
+	r = vnd_busy(unit, fd);
+	if (r > 0)
+		r = -EBUSY;
+	if (!r && ioctl(fd, VNDIOCGET, &u) < 0)
+		r = -errno;
+	if (!r && strcmp(u.vnu_file, disk))
+		r = -ESTALE;
+	if (!r && ioctl(fd, VNDIOCCLR, &v) < 0)
+		r = -errno;
+	close(fd);
+	return r;
+}
