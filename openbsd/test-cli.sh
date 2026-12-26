@@ -34,3 +34,12 @@ grep -q '^Hash spec:.*sha512' "$tmp/dump"
 grep -q '^MK bits:.*512' "$tmp/dump"
 grep -q '^Key Slot 3: ENABLED' "$tmp/dump"
 echo "CLI format and non-destructive validation passed"
+./cryptsetup open --test-passphrase -S 3 --keyfile-offset 6 -d "$key" "$image"
+./cryptsetup luksOpen --test-passphrase -d - --keyfile-offset 6 "$image" < "$key"
+reject open --test-passphrase -d "$key" "$image"
+reject open --test-passphrase --keyfile-offset 6 --keyfile-size 2 -d "$key" "$image"
+reject open --test-passphrase -S 2 --keyfile-offset 6 -d "$key" "$image"
+reject open --test-passphrase "$image" accidental-name
+reject open "$image"
+reject open "$image" ../invalid
+echo "Credential checks and mapping argument validation passed"

@@ -8,6 +8,7 @@
 #include <sys/resource.h>
 #include <sys/mman.h>
 #include <err.h>
+#include <signal.h>
 #include "cryptsetup.h"
 #include "cryptsetup_args.h"
 #include "mapping.h"
@@ -27,13 +28,15 @@ static const struct poptOption upstream[] = {
 };
 
 enum action {
-	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8, STATUS = 16, CLOSE = 32
+	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8, STATUS = 16, CLOSE = 32, OPEN = 64
 };
 
 static const struct {
 	const char *name;
 	enum action action;
 } commands[] = {
+	{ OPEN_ACTION, OPEN },
+	{ "luksOpen", OPEN },
 	{ STATUS_ACTION, STATUS },
 	{ CLOSE_ACTION, CLOSE },
 	{ "luksClose", CLOSE },
@@ -45,11 +48,14 @@ static const struct {
 
 /* Only advertise switches implemented by this backend. */
 static const unsigned allowed[ARRAY_SIZE(upstream)] = {
-	[OPT_BATCH_MODE_ID] = FORMAT,
+	[OPT_READONLY_ID] = OPEN,
+	[OPT_TEST_PASSPHRASE_ID] = OPEN,
+	[OPT_TRIES_ID] = OPEN,
+	[OPT_BATCH_MODE_ID] = FORMAT | OPEN,
 	[OPT_CIPHER_ID] = FORMAT,
 	[OPT_HASH_ID] = FORMAT,
 	[OPT_KEY_SIZE_ID] = FORMAT,
-	[OPT_KEY_SLOT_ID] = FORMAT,
+	[OPT_KEY_SLOT_ID] = FORMAT | OPEN,
 	[OPT_ITER_TIME_ID] = FORMAT,
 	[OPT_PBKDF_ID] = FORMAT,
 	[OPT_PBKDF_FORCE_ITERATIONS_ID] = FORMAT,
@@ -57,11 +63,11 @@ static const unsigned allowed[ARRAY_SIZE(upstream)] = {
 	[OPT_ALIGN_PAYLOAD_ID] = FORMAT,
 	[OPT_OFFSET_ID] = FORMAT,
 	[OPT_UUID_ID] = FORMAT,
-	[OPT_KEY_FILE_ID] = FORMAT,
-	[OPT_KEYFILE_OFFSET_ID] = FORMAT,
-	[OPT_KEYFILE_SIZE_ID] = FORMAT,
-	[OPT_TIMEOUT_ID] = FORMAT,
-	[OPT_VERIFY_PASSPHRASE_ID] = FORMAT,
+	[OPT_KEY_FILE_ID] = FORMAT | OPEN,
+	[OPT_KEYFILE_OFFSET_ID] = FORMAT | OPEN,
+	[OPT_KEYFILE_SIZE_ID] = FORMAT | OPEN,
+	[OPT_TIMEOUT_ID] = FORMAT | OPEN,
+	[OPT_VERIFY_PASSPHRASE_ID] = FORMAT | OPEN,
 	[OPT_DEBUG_ID] = UINT_MAX,
 	[OPT_VERBOSE_ID] = UINT_MAX,
 	[OPT_TYPE_ID] = UINT_MAX
@@ -86,6 +92,7 @@ static int parse(poptContext ctx)
 			poptPrintHelp(ctx, stdout, 0);
 			puts("\nActions\n  luksFormat <file> [keyfile]\n  isLuks <file>"
 			     "\n  luksDump <file>\n  luksUUID <file>"
+			     "\n  open <file> <name>\n  open --test-passphrase <file>"
 			     "\n  status <name>\n  close <name>");
 			return 0;
 		}
@@ -202,6 +209,58 @@ out:
 	return r;
 }
 
+static int open_file(struct crypt_device *cd, const char *name)
+{
+	const char *file = ARG_STR(OPT_KEY_FILE_ID);
+	uint32_t flags = ARG_SET(OPT_READONLY_ID) ? CRYPT_ACTIVATE_READONLY : 0;
+	uint32_t tries = tools_is_stdin(file) && isatty(STDIN_FILENO) ? ARG_UINT32(OPT_TRIES_ID) : 1;
+	struct mapping_paths paths;
+	struct mapping_info info;
+	int r, unit;
+
+	if (name) {
+		r = mapping_paths(&paths, name);
+		if (r < 0)
+			return r;
+		if (geteuid())
+			return -EACCES;
+	}
+
+	do {
+		char *pass = NULL;
+		size_t len = 0;
+
+		set_int_handler(0);
+		r = read_secret(cd, file, NULL, false, ARG_UINT64(OPT_KEYFILE_OFFSET_ID),
+				ARG_UINT32(OPT_KEYFILE_SIZE_ID), &pass, &len);
+		/* The terminal is restored. Interrupts during key derivation may
+		 * now abort the caller and cancel an unclaimed activation. */
+		signal(SIGINT, SIG_DFL);
+		signal(SIGTERM, SIG_DFL);
+		if (!r && !quit)
+			r = crypt_activate_by_passphrase(cd, name, ARG_INT32(OPT_KEY_SLOT_ID),
+							 pass, len, flags);
+		else if (quit)
+			r = -EINTR;
+		crypt_safe_free(pass);
+		if (r == -EPERM)
+			tools_passphrase_msg(r);
+	} while (r == -EPERM && (!tries || --tries));
+	if (r < 0)
+		return r;
+	tools_keyslot_msg(r, UNLOCKED);
+	if (!name)
+		return 0;
+
+	r = mapping_query(name, &info, &unit, NULL);
+	if (r < 0)
+		return r;
+	if (strcmp(info.uuid, crypt_get_uuid(cd)) || strcmp(info.path, crypt_get_device_name(cd)))
+		return -ESTALE;
+	printf(VND_BLOCK "\n", unit);
+	return 0;
+}
+
 static int status_mapping(const char *name)
 {
 	struct mapping_info info;
@@ -242,7 +301,8 @@ static int run(poptContext ctx)
 	for (i = 0; i < ARRAY_SIZE(commands); i++)
 		if (!strcmp(args[0], commands[i].name))
 			action = commands[i].action;
-	if (!action || (args[2] && (action != FORMAT || args[3])) ||
+	if (!action || (args[2] && ((action != FORMAT && action != OPEN) || args[3])) ||
+	    (action == OPEN && (!!args[2] == ARG_SET(OPT_TEST_PASSPHRASE_ID))) ||
 	    ARG_INT32(OPT_KEY_SLOT_ID) >= crypt_keyslot_max(CRYPT_LUKS1))
 		return -EINVAL;
 	for (i = 1; i < ARRAY_SIZE(allowed); i++)
@@ -268,21 +328,22 @@ static int run(poptContext ctx)
 		goto out;
 	}
 	r = crypt_init(&cd, args[1]);
+	if (!r && (action == FORMAT || action == OPEN) &&
+	    mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
+		r = -errno;
 	if (!r && action == FORMAT) {
-		if (mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
-			r = -errno;
-		else {
-			set_int_handler(0);
-			r = format_file(cd, args[2]);
-		}
+		set_int_handler(0);
+		r = format_file(cd, args[2]);
 	} else if (!r)
 		r = crypt_load(cd, action == IS_LUKS ? NULL : CRYPT_LUKS1, NULL);
+	if (!r && action == OPEN)
+		r = open_file(cd, args[2]);
 	if (!r && action == DUMP)
 		r = crypt_dump(cd);
 	if (!r && action == UUID)
 		puts(crypt_get_uuid(cd));
 out:
-	if (r < 0 && !((action == STATUS || action == CLOSE) && r == -ENODEV))
+	if (r < 0 && !(action == OPEN && r == -EPERM) && !((action == STATUS || action == CLOSE) && r == -ENODEV))
 		log_err("%s: %s", args[0], strerror(-r));
 	crypt_free(cd);
 	show_status(r);
