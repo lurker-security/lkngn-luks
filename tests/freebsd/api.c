@@ -6,18 +6,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <libcryptsetup.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%s failed at line %d\n", #x, __LINE__); goto out; } } while (0)
 
-static bool fail_publish;
+static enum { NORMAL, DENY, ABORT_OPEN } publish;
 
 /* Fail after GEOM creates the provider, before open can acknowledge it. */
 int lchmod(const char *path, mode_t mode)
 {
-	if (fail_publish) {
+	if (publish == ABORT_OPEN)
+		_exit(42);
+	if (publish == DENY) {
 		errno = EACCES;
 		return -1;
 	}
@@ -38,7 +42,8 @@ int main(int argc, char **argv)
 	char data[512], check[sizeof(data)];
 	const char *name = strrchr(file, '/') + 1;
 	bool activate = argc == 2 && !strcmp(argv[1], "--activate"), active = false;
-	int fd = -1, rc = 1;
+	int fd = -1, rc = 1, status, i;
+	pid_t child;
 
 	if (activate && geteuid())
 		return 1;
@@ -99,9 +104,31 @@ int main(int argc, char **argv)
 	CHECK(!crypt_deactivate(query, name));
 	active = false;
 	CHECK(crypt_status(NULL, name) == CRYPT_INACTIVE);
-	fail_publish = true;
+	publish = DENY;
 	CHECK(crypt_activate_by_passphrase(cd, name, 2, pass, sizeof(pass), 0) == -EACCES);
-	fail_publish = false;
+	publish = NORMAL;
+	CHECK(crypt_status(NULL, name) == CRYPT_INACTIVE);
+	CHECK(access(node, F_OK) && errno == ENOENT);
+
+	/* The opener can also exit without executing any cleanup code. Wait
+	 * for its worker to release the image, then reuse the same name. */
+	child = fork();
+	CHECK(child >= 0);
+	if (!child) {
+		publish = ABORT_OPEN;
+		crypt_activate_by_passphrase(cd, name, 2, pass, sizeof(pass), 0);
+		_exit(1);
+	}
+	CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 42);
+	fd = open(file, O_RDONLY);
+	CHECK(fd >= 0);
+	for (i = 0; i < 100 && flock(fd, LOCK_EX | LOCK_NB); i++) {
+		CHECK(errno == EWOULDBLOCK);
+		usleep(50000);
+	}
+	CHECK(i < 100);
+	close(fd);
+	fd = -1;
 	CHECK(crypt_status(NULL, name) == CRYPT_INACTIVE);
 	CHECK(access(node, F_OK) && errno == ENOENT);
 	CHECK(crypt_activate_by_passphrase(cd, name, CRYPT_ANY_SLOT, pass, sizeof(pass),
