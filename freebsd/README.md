@@ -89,3 +89,48 @@ For UFS1 use `newfs -O 1` at creation time. For exFAT install
 mapping. Mount with `sudo mount.exfat "$dev" "$mnt"` or add `-o ro` for
 read-only access. The local FUSE driver handles the exFAT filesystem.
 The encrypted block device is provided by GEOM in all three cases.
+
+## Commands and limits
+
+| Operation | Commands and options |
+| --- | --- |
+| Identify a volume | `isLuks`, `luksDump`, `luksUUID` |
+| Check a passphrase without activating | `open --test-passphrase` |
+| Activate or close | `open`, `luksOpen`, `status`, `close`, `luksClose` |
+| Select a binary keyfile | `--key-file`, `--keyfile-offset`, `--keyfile-size`, `--key-slot` |
+| Manage the eight LUKS1 keyslots | `luksAddKey`, `luksChangeKey`, `luksRemoveKey`, `luksKillSlot` |
+| Manage headers | `luksHeaderBackup`, `luksHeaderRestore`, `repair`, `--header` for an explicitly detached header |
+| Measure in-memory speed | `benchmark --cipher aes-xts-plain64 --key-size 512`, `benchmark --pbkdf pbkdf2 --hash sha512` |
+
+Close the mapping before making header changes. Keep a protected header
+backup and verify new credentials before removing old ones. A backup
+contains the old keyslots and may still unlock the data with an old password.
+`erase` and `luksErase` destroy all keyslots in the current header.
+
+For example, with `$key` pointing to an existing protected binary keyfile,
+add it to a free slot and check that it works. The first command prompts
+for an existing passphrase. Every byte of a keyfile, including embedded
+zeros and newlines, matters.
+
+```sh
+"$cs" luksAddKey "$image" "$key"
+"$cs" open --test-passphrase --key-file "$key" "$image"
+sudo "$cs" open --key-file "$key" "$image" "$name"
+sudo "$cs" close "$name"
+```
+
+To grow a file-backed volume, unmount the filesystem, extend the encrypted
+file and run `sudo "$cs" resize "$name"` while the mapping is active.
+This exposes all remaining space after the header. To set a smaller limit
+on the extension, supply `--size` in sectors or `--device-size` in bytes.
+Grow UFS separately with `sudo growfs "$dev"`. Shrinking a mapping is
+unsupported. Never truncate a container to a smaller size.
+
+The FreeBSD build supports LUKS1 only. The standard Linux build continues
+to use device-mapper. The portable crypto backend determines which older
+LUKS1 profiles work. The supplied AES-CBC-ESSIV-SHA256 image works.
+AES-LRW and AES-XTS-ESSIV with WP256 are unsupported by this build.
+There is no support for discard, suspend/resume, deferred close, kernel
+keyrings or reencryption. Use `cryptsetup --help` for the available options.
+Filesystem support on each operating system is independent of the LUKS
+format.
