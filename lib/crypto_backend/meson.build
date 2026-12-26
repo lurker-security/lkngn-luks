@@ -24,6 +24,11 @@ libcrypto_backend_sources = files(
 crypto_backend = get_option('crypto-backend')
 libcrypto_backend_sources += files('crypto_@0@.c'.format(crypto_backend))
 
+if use_geom_gate and crypto_backend == 'gcrypt'
+    # The libgcrypt backend calls pthread_create for its KDF worker pool.
+    libcrypto_backend_dependencies += dependency('threads')
+endif
+
 if use_internal_pbkdf2
     libcrypto_backend_sources += files('pbkdf2_generic.c')
 endif
