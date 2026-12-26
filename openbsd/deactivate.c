@@ -44,32 +44,49 @@ static int wait_worker(int queue)
 	return event.fflags & NOTE_EXIT ? 0 : -EIO;
 }
 
+/* Neither GET nor stat can return the backing identity after FUSE dies.
+ * Only accept the kernel-recorded unit of one unambiguous private mount.
+ * Always tell the caller that final data synchronization was impossible. */
+static int disconnected(const struct mapping_paths *paths, int unit)
+{
+	int r = mapping_unit_count(unit);
+
+	if (r != 1)
+		return r < 0 ? r : -ESTALE;
+	r = mapping_check_fuse(true);
+	if (r < 0)
+		return r;
+	r = vnd_detach(paths->disk, unit, true);
+	if (r < 0 && r != -ENODEV)
+		return r;
+	if (unmount(paths->dir, 0) < 0 || rmdir(paths->dir) < 0 || rmdir(paths->base) < 0)
+		return -errno;
+	return -EIO;
+}
+
 static int detach(struct mapping_paths *paths)
 {
 	struct mapping_info info;
 	int unit, queue, r;
 
-	r = mapping_lookup(paths);
-	if (r < 0)
-		return r;
-	unit = vnd_find(paths->disk);
-	if (unit >= 0 && unit != r)
-		return -ESTALE;
-	if (unit < 0 && unit != -ENODEV)
+	unit = mapping_lookup(paths);
+	if (unit < 0)
 		return unit;
-	/* A previous close may have detached the disk but been interrupted
-	 * before unmounting the private filesystem. A retry can finish it. */
 	r = mapping_read(paths, &info);
+	if (r == -ENXIO)
+		return disconnected(paths, unit);
 	if (r < 0 || info.sync_error)
 		return r < 0 ? r : -info.sync_error;
 	queue = watch_worker(info.worker);
 	if (queue < 0)
 		return queue;
 
-	if (unit >= 0) {
-		r = vnd_detach(paths->disk, unit);
-		if (r < 0)
-			goto out;
+	/* ENODEV means a previous close released the vnd but was interrupted
+	 * before unmounting. A retry can finish that operation. */
+	r = vnd_detach(paths->disk, unit, false);
+	if (r < 0 && r != -ENODEV)
+		goto out;
+	if (!r) {
 		/* Check for errors from the kernel's final vnd writes. */
 		r = mapping_read(paths, &info);
 		if (r < 0)

@@ -30,7 +30,7 @@ static int control_fd(int unit)
 
 /* VNDIOCGET also returns ENXIO for a configured disk whose backing
  * filesystem died. An openable control node lets us skip that disk. */
-static int find_unit(const char *disk, int first)
+int vnd_available(int first)
 {
 	struct vnd_user u;
 	int fd, unit, r;
@@ -38,7 +38,7 @@ static int find_unit(const char *disk, int first)
 	for (unit = first; ; unit++) {
 		fd = control_fd(unit);
 		if (fd == -ENOENT || fd == -ENXIO)
-			return disk ? -ENODEV : -ENOSPC;
+			return -ENOSPC;
 		if (fd < 0)
 			return fd;
 
@@ -46,8 +46,6 @@ static int find_unit(const char *disk, int first)
 		u.vnu_unit = -1;
 		if (ioctl(fd, VNDIOCGET, &u) < 0)
 			r = errno == ENXIO ? 1 : -errno;
-		else if (disk)
-			r = strcmp(u.vnu_file, disk) != 0;
 		else
 			r = u.vnu_file[0] ? 1 : vnd_busy(unit, fd);
 		close(fd);
@@ -56,14 +54,37 @@ static int find_unit(const char *disk, int first)
 	}
 }
 
-int vnd_find(const char *disk)
+static int check_backing(int fd, const char *disk, bool disconnected)
 {
-	return find_unit(disk, 0);
+	struct vnd_user u = { .vnu_unit = -1 };
+	struct stat st;
+
+	if (ioctl(fd, VNDIOCGET, &u) < 0) {
+		if (errno != ENXIO || !disconnected)
+			return -errno;
+		/* The controller has verified a unique, disconnected FUSE mount
+		 * for this unit. Require the same failure from its disk vnode. */
+		return stat(disk, &st) < 0 && errno == ENXIO ? 0 : -ESTALE;
+	}
+	if (!u.vnu_file[0])
+		return -ENODEV;
+	if (disconnected || strcmp(u.vnu_file, disk))
+		return -ESTALE;
+	if (stat(disk, &st) < 0)
+		return -errno;
+	return st.st_dev == u.vnu_dev && st.st_ino == u.vnu_ino ? 0 : -ESTALE;
 }
 
-int vnd_available(int first)
+int vnd_check(const char *disk, int unit)
 {
-	return find_unit(NULL, first);
+	int fd, r;
+
+	fd = control_fd(unit);
+	if (fd < 0)
+		return fd;
+	r = check_backing(fd, disk, false);
+	close(fd);
+	return r;
 }
 
 /* VNDIOCCLR protects mounted partitions but can detach an open raw 'c'.
@@ -163,10 +184,8 @@ int vnd_attach(const char *disk, off_t size, int unit)
 	return r < 0 ? r : unit;
 }
 
-int vnd_detach(const char *disk, int unit)
+int vnd_detach(const char *disk, int unit, bool disconnected)
 {
-	struct vnd_user u = { .vnu_unit = -1 };
-	struct stat st;
 	struct vnd_ioctl v = { 0 };
 	int fd, r;
 
@@ -176,12 +195,8 @@ int vnd_detach(const char *disk, int unit)
 	r = vnd_busy(unit, fd);
 	if (r > 0)
 		r = -EBUSY;
-	if (!r && ioctl(fd, VNDIOCGET, &u) < 0)
-		r = -errno;
-	if (!r && stat(disk, &st) < 0)
-		r = -errno;
-	if (!r && (strcmp(u.vnu_file, disk) || st.st_dev != u.vnu_dev || st.st_ino != u.vnu_ino))
-		r = -ESTALE;
+	if (!r)
+		r = check_backing(fd, disk, disconnected);
 	if (!r && ioctl(fd, VNDIOCCLR, &v) < 0)
 		r = -errno;
 	close(fd);

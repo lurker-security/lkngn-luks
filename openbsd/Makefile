@@ -68,6 +68,7 @@ check-root: all
 	sh test-compat.sh
 	sh test-ffs.sh
 	sh test-exfat.sh
+	sh test-disconnect.sh
 
 clean:
 	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload

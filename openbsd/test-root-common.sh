@@ -9,6 +9,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/cryptsetup-root.XXXXXXXX")
 tmp=$(cd "$tmp" && pwd -P)
 name=cs-${tmp##*.}
 mnt=$tmp/mnt
+extra_names=
 mkdir "$mnt"
 
 cleanup()
@@ -18,9 +19,11 @@ cleanup()
 	if mount | grep -Fq " on $mnt type "; then
 		umount "$mnt" || return 1
 	fi
-	if [ -d "/var/run/cryptsetup/$name" ]; then
-		"$crypt" close "$name" || return 1
-	fi
+	for other in $extra_names "$name"; do
+		if [ -d "/var/run/cryptsetup/$other" ]; then
+			"$crypt" close "$other" || test ! -e "/var/run/cryptsetup/$other" || return 1
+		fi
+	done
 	rmdir "$mnt" || return 1
 	rm -rf "$tmp"
 }

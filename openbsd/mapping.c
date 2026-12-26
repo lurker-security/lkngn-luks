@@ -205,8 +205,11 @@ int mapping_query(const char *name, struct mapping_info *info, int *unit, bool *
 	if (r >= 0) {
 		*unit = r;
 		r = mapping_read(&paths, info);
-		if (!r && vnd_find(paths.disk) != *unit)
-			r = -ESTALE;
+		if (!r) {
+			r = vnd_check(paths.disk, *unit);
+			if (r == -ENODEV)
+				r = -ESTALE;
+		}
 		if (!r && busy) {
 			r = vnd_busy(*unit, -1);
 			if (r >= 0) {

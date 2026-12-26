@@ -62,7 +62,7 @@ static int start_worker(const struct mapping_paths *paths, struct mapping_info *
 static void rollback(const struct mapping_paths *paths, pid_t worker, int unit)
 {
 	/* Never force a detach if the new disk has already been opened. */
-	if (unit >= 0 && vnd_detach(paths->disk, unit) < 0)
+	if (unit >= 0 && vnd_detach(paths->disk, unit, false) < 0)
 		return;
 	if (mapping_mounted(paths) == 1 && unmount(paths->dir, 0) < 0)
 		return;
