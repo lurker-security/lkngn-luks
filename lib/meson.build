@@ -57,9 +57,7 @@ libcryptsetup_sources = files(
     'utils_blkid.c',
     'utils_crypt.c',
     'utils_device_locking.c',
-    'utils_devpath.c',
     'utils_keyring.c',
-    'utils_loop.c',
     'utils_pbkdf.c',
     'utils_safe_memory.c',
     'utils_storage_wrappers.c',
@@ -68,10 +66,13 @@ libcryptsetup_sources = files(
 )
 
 if use_geom_gate
-    libcryptsetup_sources += files('freebsd/device.c')
+    libcryptsetup_sources += files('freebsd/device.c', 'freebsd/devpath.c')
+    loop_source = files('freebsd/loop.c')
 else
-    libcryptsetup_sources += files('utils_device.c')
+    libcryptsetup_sources += files('utils_device.c', 'utils_devpath.c')
+    loop_source = files('utils_loop.c')
 endif
+libcryptsetup_sources += loop_source
 
 if enable_static
     libcryptsetup = static_library('cryptsetup',
@@ -102,15 +103,13 @@ lib_tools_files = files(
     'utils_blkid.c',
     'utils_crypt.c',
     'utils_io.c',
-    'utils_loop.c',
-)
+) + loop_source
 lib_utils_crypt_files = files(
     'utils_crypt.c',
 )
 lib_ssh_token_files = files(
     'utils_io.c',
-    'utils_loop.c',
-)
+) + loop_source
 
 install_headers(
     'libcryptsetup.h',
