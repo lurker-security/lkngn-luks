@@ -24,6 +24,12 @@ cleanup()
 			"$crypt" close "$other" || test ! -e "/var/run/cryptsetup/$other" || return 1
 		fi
 	done
+	if [ -d "$tmp/outer" ]; then
+		if mount | grep -Fq " on $tmp/outer type mfs "; then
+			umount "$tmp/outer" || return 1
+		fi
+		rmdir "$tmp/outer" || return 1
+	fi
 	rmdir "$mnt" || return 1
 	rm -rf "$tmp"
 }
