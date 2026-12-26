@@ -224,3 +224,139 @@ void device_write_unlock(struct crypt_device *cd, struct device *dev)
 {
 	device_read_unlock(cd, dev);
 }
+
+int device_size(struct device *dev, uint64_t *size)
+{
+	struct stat st;
+	off_t bytes;
+	int fd = device_open(NULL, dev, O_RDONLY);
+
+	if (fd < 0 || fstat(fd, &st))
+		return -errno;
+	if (S_ISREG(st.st_mode))
+		bytes = st.st_size;
+	else if (ioctl(fd, DIOCGMEDIASIZE, &bytes))
+		return -errno;
+
+	if (bytes < 0)
+		return -EINVAL;
+	*size = (uint64_t)bytes;
+	return 0;
+}
+
+int device_fallocate(struct device *dev, uint64_t size)
+{
+	uint64_t current;
+	int fd, r;
+
+	if (size > INT64_MAX || device_size(dev, &current) ||
+	    !S_ISREG(dev->identity.st_mode))
+		return -EINVAL;
+	if (current >= size)
+		return 0;
+
+	fd = device_open(NULL, dev, O_RDWR);
+	if (fd < 0)
+		return -errno;
+	r = posix_fallocate(fd, 0, (off_t)size);
+	return -r;
+}
+
+int device_check_size(struct crypt_device *cd, struct device *dev,
+		      uint64_t required, int falloc)
+{
+	uint64_t current;
+	int r = device_size(dev, &current);
+
+	if (r || current >= required)
+		return r;
+	return falloc ? device_fallocate(dev, required) : -EINVAL;
+}
+
+void device_sync(struct crypt_device *cd, struct device *dev)
+{
+	if (!dev || dev->rw_fd < 0)
+		return;
+	if (S_ISREG(dev->identity.st_mode) ? fsync(dev->rw_fd) : ioctl(dev->rw_fd, DIOCGFLUSH))
+		log_err(cd, _("Cannot sync device %s: %s."), dev->path, strerror(errno));
+}
+
+int device_check_access(struct crypt_device *cd, struct device *dev, enum devcheck check)
+{
+	int r;
+
+	if (device_open(cd, dev, O_RDWR) >= 0)
+		return 0;
+	r = -errno;
+	log_err(cd, _("Cannot write to device %s: %s."), device_path(dev), strerror(-r));
+	return r;
+}
+
+int device_block_adjust(struct crypt_device *cd, struct device *dev,
+			enum devcheck check, uint64_t offset,
+			uint64_t *size, uint32_t *flags)
+{
+	uint64_t bytes, sectors;
+	int r = device_size(dev, &bytes);
+
+	if (r)
+		return r;
+
+	sectors = bytes >> SECTOR_SHIFT;
+	if (offset >= sectors || (size && *size > sectors - offset)) {
+		log_err(cd, _("Device %s is too small."), device_path(dev));
+		return -EINVAL;
+	}
+	if (size && !*size)
+		*size = sectors - offset;
+	return 0;
+}
+
+size_t size_round_up(size_t size, size_t block)
+{
+	return (size + block - 1) / block * block;
+}
+
+void device_topology_alignment(struct crypt_device *cd, struct device *dev,
+			       unsigned long *required, unsigned long *offset,
+			       unsigned long default_alignment)
+{
+	*required = default_alignment;
+	*offset = 0;
+}
+
+size_t device_alignment(struct device *dev)
+{
+	return DEFAULT_MEM_ALIGNMENT;
+}
+
+size_t device_block_size(struct crypt_device *cd, struct device *dev)
+{
+	return SECTOR_SIZE;
+}
+
+size_t device_optimal_encryption_sector_size(struct crypt_device *cd, struct device *dev)
+{
+	return SECTOR_SIZE;
+}
+
+void device_set_block_size(struct device *dev, size_t size) {}
+void device_disable_direct_io(struct device *dev) {}
+int device_direct_io(const struct device *dev) { return 0; }
+int device_is_rotational(struct device *dev) { return 0; }
+int device_is_dax(struct device *dev) { return 0; }
+int device_is_zoned(struct device *dev) { return 0; }
+int device_is_nop_dif(struct device *dev, uint32_t *tag_size) { return 0; }
+
+int device_open_excl(struct crypt_device *cd, struct device *dev, int flags)
+{
+	int fd = device_open(cd, dev, flags);
+	if (fd < 0 || lock_exclusive(fd))
+		return -1;
+	return fd;
+}
+
+void device_release_excl(struct crypt_device *cd, struct device *dev)
+{
+	device_close(cd, dev);
+}
