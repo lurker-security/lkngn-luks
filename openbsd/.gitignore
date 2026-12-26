@@ -1,3 +1,4 @@
 !Makefile
 *.d
 crypto-vectors
+test-device

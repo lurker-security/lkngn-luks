@@ -14,18 +14,22 @@ CRYPTO = crypto_gcrypt.o crypto_storage.o crypto_cipher_kernel.o \
 LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_safe_memory.o utils_io.o utils_wipe.o utils_pbkdf.o \
 	utils_benchmark.o utils_keyring.o
-OBJS = ${CRYPTO} ${LUKS1} crypto-vectors.o
+OBJS = device.o test-device.o ${CRYPTO} ${LUKS1} crypto-vectors.o
 
-all: ${LUKS1} crypto-vectors
+all: device.o ${LUKS1} crypto-vectors
 
 crypto-vectors: crypto-vectors.o ${CRYPTO}
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} ${LDLIBS}
 
-check: all
+test-device: test-device.o device.o
+	${CC} ${LDFLAGS} -o $@ ${.ALLSRC}
+
+check: all test-device
+	./test-device
 	./crypto-vectors
 
 clean:
-	rm -f ${OBJS} ${OBJS:.o=.d} crypto-vectors
+	rm -f ${OBJS} ${OBJS:.o=.d} crypto-vectors test-device
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@
