@@ -9,20 +9,22 @@ trap 'exit 1' HUP INT TERM
 image=$tmp/image
 truncate -s 16M "$image"
 
-reject_key()
+expect_open_failure()
 {
+	expected=$1
+	shift
 	if "$cryptsetup" open --test-passphrase "$@" "$image" 2>"$tmp/error"; then
 		echo "Unexpectedly accepted key" >&2
 		exit 1
 	else
-		[ "$?" -eq 2 ] || { cat "$tmp/error" >&2; exit 1; }
+		[ "$?" -eq "$expected" ] || { cat "$tmp/error" >&2; exit 1; }
 	fi
 }
 
 # Short iteration counts are for disposable test files only.
 printf 'first password' >"$tmp/password"
 printf 'first password\n' | "$cryptsetup" -q luksFormat --pbkdf-force-iterations 1000 "$image"
-printf 'wrong password\n' | reject_key
+printf 'wrong password\n' | expect_open_failure 2
 printf 'first password\n' | "$cryptsetup" open --test-passphrase "$image"
 uuid=$("$cryptsetup" luksUUID "$image")
 [ -n "$uuid" ]
@@ -34,23 +36,25 @@ for slot in 1 2 3 4 5 6 7; do
 		--new-key-slot "$slot" "$image" "$tmp/key$slot"
 	"$cryptsetup" open --test-passphrase -S "$slot" -d "$tmp/key$slot" "$image"
 done
-reject_key -S 1 -d "$tmp/key7"
+expect_open_failure 2 -S 1 -d "$tmp/key7"
 { printf 'skip'; cat "$tmp/key7"; printf 'tail'; } >"$tmp/padded"
-reject_key -d "$tmp/padded"
+expect_open_failure 2 -d "$tmp/padded"
 "$cryptsetup" open --test-passphrase --keyfile-offset 4 --keyfile-size 7 \
 	-S 7 -d "$tmp/padded" "$image"
 
 "$cryptsetup" -q luksKillSlot "$image" 6 -d "$tmp/password"
-reject_key -d "$tmp/key6"
+# Stock cryptsetup distinguishes an unavailable slot from a rejected key.
+expect_open_failure 1 -S 6 -d "$tmp/key6"
+expect_open_failure 2 -d "$tmp/key6"
 printf 'changed\000key' >"$tmp/changed"
 "$cryptsetup" -q luksChangeKey --pbkdf-force-iterations 1000 -S 5 \
 	-d "$tmp/key5" "$image" "$tmp/changed"
-reject_key -d "$tmp/key5"
+expect_open_failure 2 -d "$tmp/key5"
 "$cryptsetup" open --test-passphrase -S 5 -d "$tmp/changed" "$image"
 
 "$cryptsetup" luksHeaderBackup "$image" --header-backup-file "$tmp/backup"
 "$cryptsetup" -q luksRemoveKey "$image" "$tmp/changed"
-reject_key -d "$tmp/changed"
+expect_open_failure 2 -d "$tmp/changed"
 newuuid=$(uuidgen)
 "$cryptsetup" -q luksUUID "$image" --uuid "$newuuid"
 [ "$("$cryptsetup" luksUUID "$image")" = "$newuuid" ]
