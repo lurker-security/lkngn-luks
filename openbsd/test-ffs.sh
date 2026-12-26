@@ -6,6 +6,7 @@ key=$tmp/binary
 image=$tmp/image
 printf 'skip\000bin\nary\377' > "$key"
 dd if=/dev/urandom of="$tmp/data" bs=1m count=3 2>/dev/null
+dd if=/dev/urandom of="$tmp/second" bs=73 count=1 2>/dev/null
 digest=$(sha256 -q "$tmp/data")
 marker="LUKS1-plaintext-test-$digest"
 
@@ -24,6 +25,8 @@ check_ffs()
 	# Short test-only PBKDF for this disposable image.
 	"$crypt" luksFormat -q -c "$cipher-xts-plain64" -s 512 -h sha512 \
 		--pbkdf-force-iterations 10000 -d "$key" --keyfile-offset 4 "$image"
+	"$crypt" luksAddKey -q --pbkdf-force-iterations 10000 -S 7 \
+		-d "$key" --keyfile-offset 4 "$image" "$tmp/second"
 	before=$(sha256 -q "$image")
 	expect_error 2 "$crypt" open -d "$key" "$image" "$name"
 	test ! -e "/var/run/cryptsetup/$name"
@@ -55,7 +58,7 @@ check_ffs()
 	fi
 
 	before=$(sha256 -q "$image")
-	open_image -r -d "$key" --keyfile-offset 4 "$image"
+	open_image -r -S 7 -d "$tmp/second" "$image"
 	"$crypt" status "$name" | grep -q 'mode:.*read-only'
 	expect_error 1 dd if=/dev/zero of="$raw" bs=512 count=1
 	mount -t ffs -o ro,nodev,nosuid "$dev" "$mnt"

@@ -60,3 +60,13 @@ test "$(sha256 -q "$image")" = "$before"
 	--keyfile-offset 7 -l 5 "$image" "$key"
 ./cryptsetup open --test-passphrase -S 0 -d "$key" "$image"
 echo "Independent CLI keyslots and keyfile ranges passed"
+for slot in 1 2 4 5 6; do
+	printf 'slot %s\n' "$slot" | ./cryptsetup luksAddKey -q --pbkdf-force-iterations 10000 \
+		-d "$key" -S "$slot" "$image"
+	printf 'slot %s\n' "$slot" | ./cryptsetup open --test-passphrase -S "$slot" "$image"
+done
+test "$(./cryptsetup luksDump "$image" | grep -c ': ENABLED')" = 8
+before=$(sha256 -q "$image")
+reject luksAddKey -q --pbkdf-force-iterations 10000 -d "$key" "$image" "$new"
+test "$(sha256 -q "$image")" = "$before"
+echo "All eight LUKS1 slots and non-destructive capacity checks passed"
