@@ -34,6 +34,9 @@ for second in alias copy; do
 	else
 		active=$tmp/alias
 	fi
+	"$crypt" isLuks "$active"
+	"$crypt" luksDump "$active" | grep -q 'Key Slot 0: ENABLED'
+	"$crypt" open --test-passphrase -d "$key" "$active"
 	expect_error 5 "$crypt" open -r -d "$key" "$active" "$alias_name"
 	expect_error 5 "$crypt" luksFormat -q --pbkdf-force-iterations 10000 -d "$key" "$active"
 	expect_error 5 "$crypt" luksAddKey -q --pbkdf-force-iterations 10000 -d "$key" "$active" "$key"

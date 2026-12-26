@@ -22,8 +22,8 @@ static int activation_lock(struct crypt_device *cd, const char *name, uint32_t f
 		return r;
 	if (geteuid())
 		return -EACCES;
-	/* Even a read-only mapping excludes other mappings and metadata edits. */
-	return lock_header(cd, flags & CRYPT_ACTIVATE_READONLY ? O_RDONLY : O_RDWR, LOCK_EX);
+	/* The helper serializes duplicate checks. Block metadata writes for the full mapping lifetime. */
+	return lock_header(cd, flags & CRYPT_ACTIVATE_READONLY ? O_RDONLY : O_RDWR, LOCK_SH);
 }
 
 int crypt_activate_by_passphrase(struct crypt_device *cd, const char *name,

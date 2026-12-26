@@ -25,6 +25,14 @@ int main(void)
 	assert(container_lock(b, O_RDWR, LOCK_EX) == -EBUSY);
 	assert(!container_release(a, 0));
 
+	assert(!container_lock(a, O_RDWR, LOCK_SH));
+	assert(container_payload_fd(a, O_RDWR) >= 0);
+	assert(device_open(NULL, a, O_RDWR) < 0);
+	assert(!container_lock(b, O_RDONLY, LOCK_SH));
+	assert(!container_release(b, 0));
+	assert(container_lock(b, O_RDWR, LOCK_EX) == -EBUSY);
+	assert(!container_release(a, 0));
+
 	assert(!container_lock(a, O_RDWR, LOCK_EX));
 	retained = dup(device_open(NULL, a, O_RDWR));
 	assert(retained >= 0 && !container_release(a, 0));

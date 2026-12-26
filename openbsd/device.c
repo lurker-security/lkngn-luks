@@ -84,7 +84,7 @@ int container_lock(struct device *dev, int mode, int lock)
 	int fd, error;
 
 	if (!dev || dev->fd >= 0 || (mode != O_RDWR && mode != O_RDONLY) ||
-	    (lock != LOCK_EX && lock != LOCK_SH) || (mode == O_RDWR && lock != LOCK_EX))
+	    (lock != LOCK_EX && lock != LOCK_SH))
 		return -EINVAL;
 
 	fd = open_regular(dev->path, mode | (mode == O_RDWR ? O_SYNC : 0));
@@ -124,9 +124,20 @@ bool device_is_locked(struct device *dev)
 	return dev && dev->lock;
 }
 
+/* A live payload uses a shared lock to exclude metadata writers while
+ * permitting header reads. Only the activation helper uses this descriptor
+ * for writing, and it checks inode uniqueness before exposing a disk. */
+int container_payload_fd(struct device *dev, int mode)
+{
+	if (!dev || dev->lock != LOCK_SH || dev->mode != mode)
+		return -EACCES;
+	return dev->sync_error ? -dev->sync_error : dev->fd;
+}
+
 int device_open(struct crypt_device *cd, struct device *dev, int flags)
 {
-	if (!device_is_locked(dev) || (flags != O_RDONLY && flags != dev->mode)) {
+	if (!device_is_locked(dev) || (flags != O_RDONLY &&
+	    (flags != O_RDWR || dev->mode != O_RDWR || dev->lock != LOCK_EX))) {
 		errno = EACCES;
 		return -1;
 	}

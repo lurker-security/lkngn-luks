@@ -86,9 +86,9 @@ int mapping_launch(struct crypt_device *cd, const char *name, const struct volum
 	strlcpy(info.mode, cd->hdr.cipherMode, sizeof(info.mode));
 	strlcpy(info.uuid, cd->hdr.uuid, sizeof(info.uuid));
 
-	image = device_open(cd, cd->dev, flags & CRYPT_ACTIVATE_READONLY ? O_RDONLY : O_RDWR);
+	image = container_payload_fd(cd->dev, flags & CRYPT_ACTIVATE_READONLY ? O_RDONLY : O_RDWR);
 	if (image < 0)
-		return -errno;
+		return image;
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0)
 		return -errno;
 	pid = fork();
