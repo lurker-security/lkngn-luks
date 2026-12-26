@@ -10,6 +10,7 @@
 #include <sys/sysctl.h>
 #include <dev/vndioctl.h>
 #include <errno.h>
+#include <grp.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -157,6 +158,36 @@ int vnd_busy(int unit, int control)
 	return open_handles(unit, control, raw.st_rdev, block.st_rdev);
 }
 
+/* A disklabel in the decrypted image can make any partition accessible.
+ * Check all standard device nodes before exposing the volume. Do not
+ * change system permissions or prevent closing an existing mapping. */
+static int check_permissions(int unit)
+{
+	struct group *group = getgrnam("operator");
+	struct stat st;
+	char path[64];
+	int part, raw;
+
+	for (raw = 0; raw < 2; raw++) {
+		for (part = 0; part < MAXPARTITIONS; part++) {
+			snprintf(path, sizeof(path), "/dev/%svnd%d%c",
+				 raw ? "r" : "", unit, DL_PARTNUM2NAME(part));
+			if (lstat(path, &st) < 0) {
+				if (errno == ENOENT && part != RAW_PART)
+					continue;
+				return -errno;
+			}
+			if ((raw ? !S_ISCHR(st.st_mode) : !S_ISBLK(st.st_mode)) ||
+			    (int)DISKUNIT(st.st_rdev) != unit || (int)DISKPART(st.st_rdev) != part)
+				return -ENODEV;
+			if (st.st_uid || (st.st_mode & (S_IWGRP | S_IRWXO)) ||
+			    ((st.st_mode & S_IRGRP) && (!group || st.st_gid != group->gr_gid)))
+				return -EACCES;
+		}
+	}
+	return 0;
+}
+
 int vnd_attach(const char *disk, off_t size, int unit)
 {
 	struct vnd_ioctl v = {
@@ -174,6 +205,8 @@ int vnd_attach(const char *disk, off_t size, int unit)
 	r = vnd_busy(unit, fd);
 	if (r > 0)
 		r = -EBUSY;
+	if (!r)
+		r = check_permissions(unit);
 	if (!r && ioctl(fd, VNDIOCSET, &v) < 0)
 		r = -errno;
 	if (!r && v.vnd_size != size) {
