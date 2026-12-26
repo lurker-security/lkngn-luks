@@ -112,6 +112,7 @@ check-root: all test-sync test-active
 	sh test-compat.sh
 	sh test-active.sh
 	sh test-ffs.sh
+	sh test-geometry.sh
 	sh test-concurrent.sh
 	sh test-transition.sh
 	sh test-full.sh
