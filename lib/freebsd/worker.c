@@ -5,6 +5,7 @@
 #include <sys/capsicum.h>
 #include <sys/disk.h>
 #include <sys/file.h>
+#include <sys/mdioctl.h>
 #include <sys/mman.h>
 #include <sys/procctl.h>
 #include <sys/resource.h>
@@ -59,13 +60,13 @@ static int prepare(struct gate_start *start, struct gate_io *io, struct g_gate_c
 
 	if (fstat(io->fd, &st))
 		return -errno;
-	io->disk = S_ISCHR(st.st_mode);
-	if (io->disk) {
+	if (S_ISCHR(st.st_mode)) {
 		if (ioctl(io->fd, DIOCGMEDIASIZE, &bytes))
 			return -errno;
-	} else if (S_ISREG(st.st_mode))
+	} else if (S_ISREG(st.st_mode)) {
+		io->file_fd = io->fd;
 		bytes = st.st_size;
-	else
+	} else
 		return -ENOTBLK;
 
 	io->readonly = map->readonly;
@@ -79,9 +80,6 @@ static int prepare(struct gate_start *start, struct gate_io *io, struct g_gate_c
 	io->capacity = maxphys;
 	create->gctl_mediasize = io->length;
 	create->gctl_flags = io->readonly ? G_GATE_FLAG_READONLY : 0;
-	r = gate_encode(map, io->fd, &(struct gate_md){}, create->gctl_info);
-	if (r)
-		return r;
 	r = crypt_backend_init();
 	if (r)
 		return r;
@@ -89,11 +87,12 @@ static int prepare(struct gate_start *start, struct gate_io *io, struct g_gate_c
 				  start->key, map->key_bytes, false);
 }
 
-static int confine(int ctl, const struct gate_io *io)
+static int confine(int ctl, int mdctl, const struct gate_io *io)
 {
 	cap_rights_t rights;
 	const cap_ioctl_t gate_ops[] = { G_GATE_CMD_CREATE, G_GATE_CMD_DESTROY,
 					G_GATE_CMD_START, G_GATE_CMD_DONE };
+	const cap_ioctl_t md_ops[] = { MDIOCQUERY, MDIOCDETACH };
 	const cap_ioctl_t flush = DIOCGFLUSH;
 
 	cap_rights_init(&rights, CAP_IOCTL);
@@ -101,11 +100,17 @@ static int confine(int ctl, const struct gate_io *io)
 	    cap_ioctls_limit(ctl, gate_ops, ARRAY_SIZE(gate_ops)))
 		return -errno;
 
-	cap_rights_init(&rights, CAP_PREAD, CAP_FSTAT);
-	if (!io->readonly)
-		cap_rights_set(&rights, CAP_PWRITE, CAP_FSYNC);
-	if (io->disk && !io->readonly) {
-		cap_rights_set(&rights, CAP_IOCTL);
+	if (mdctl >= 0) {
+		if (cap_rights_limit(mdctl, &rights) ||
+		    cap_ioctls_limit(mdctl, md_ops, ARRAY_SIZE(md_ops)))
+			return -errno;
+		cap_rights_init(&rights, CAP_FSTAT);
+		if (cap_rights_limit(io->file_fd, &rights))
+			return -errno;
+	}
+	cap_rights_init(&rights, CAP_PREAD);
+	if (!io->readonly) {
+		cap_rights_set(&rights, CAP_PWRITE, CAP_IOCTL);
 		if (cap_ioctls_limit(io->fd, &flush, 1))
 			return -errno;
 	}
@@ -158,10 +163,11 @@ int main(void)
 		.gctl_timeout = 60
 	};
 	struct g_gate_ctl_destroy destroy = { .gctl_version = G_GATE_VERSION };
-	struct gate_io io = { .fd = GATE_BACKING_FD };
+	struct gate_io io = { .fd = GATE_BACKING_FD, .file_fd = -1 };
+	struct gate_md md = {};
 	struct gate_start start;
 	void *buffer = NULL;
-	int ctl = -1, r;
+	int ctl = -1, mdctl = -1, r;
 	ssize_t n;
 
 	if (geteuid() || daemon(0, 0))
@@ -172,7 +178,7 @@ int main(void)
 	r = protect_memory();
 	if (!r)
 		r = prepare(&start, &io, &create);
-	crypt_backend_memzero(&start, sizeof(start));
+	crypt_backend_memzero(start.key, sizeof(start.key));
 	if (r)
 		goto report;
 
@@ -187,7 +193,21 @@ int main(void)
 		r = -errno;
 		goto report;
 	}
-	r = confine(ctl, &io);
+	if (io.file_fd >= 0) {
+		mdctl = open("/dev/" MDCTL_NAME, O_RDWR | O_CLOEXEC);
+		if (mdctl < 0) {
+			r = -errno;
+			goto report;
+		}
+		io.fd = gate_md_attach(mdctl, &md, start.map.path, io.file_fd, io.readonly);
+		if (io.fd < 0) {
+			r = io.fd;
+			goto report;
+		}
+	}
+	r = gate_encode(&start.map, GATE_BACKING_FD, &md, create.gctl_info);
+	if (!r)
+		r = confine(ctl, mdctl, &io);
 	if (!r && ioctl(ctl, G_GATE_CMD_CREATE, &create))
 		r = -errno;
 
@@ -213,7 +233,14 @@ report:
 	}
 	if (ctl >= 0)
 		close(ctl);
-	close(io.fd);
+	if (io.fd >= 0 && io.fd != GATE_BACKING_FD)
+		close(io.fd);
+	if (mdctl >= 0) {
+		if (gate_md_detach(mdctl, &md))
+			r = -EIO;
+		close(mdctl);
+	}
+	close(GATE_BACKING_FD);
 	crypt_storage_destroy(io.storage);
 	crypt_backend_destroy();
 	return r ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -6,8 +6,8 @@
 #include "crypto_backend/crypto_backend.h"
 
 struct gate_io {
-	int fd;
-	bool disk;
+	int fd;        /* Native disk, including a temporary MD_VNODE. */
+	int file_fd;   /* Locked original file, or -1 for a supplied disk. */
 	bool readonly;
 	off_t start, length; /* bytes */
 	size_t capacity;

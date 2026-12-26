@@ -16,7 +16,7 @@ int gate_io_sync(const struct gate_io *io)
 	if (io->readonly)
 		return 0;
 	do {
-		r = io->disk ? ioctl(io->fd, DIOCGFLUSH) : fsync(io->fd);
+		r = ioctl(io->fd, DIOCGFLUSH);
 	} while (r < 0 && errno == EINTR);
 	return r < 0 ? errno : 0;
 }
@@ -73,16 +73,14 @@ int gate_io_request(const struct gate_io *io, struct g_gate_ctl_io *bio)
 	 * position includes the LUKS header and keyslots. */
 	sector = offset >> SECTOR_SHIFT;
 	offset += io->start;
-	if (write) {
-		if (!io->disk) {
-			if (fstat(io->fd, &st))
-				return errno;
-			if (st.st_size < offset + length)
-				return EIO; /* Never silently regrow a truncated container. */
-		}
-		if (crypt_storage_encrypt(io->storage, sector, length, bio->gctl_data))
-			return EIO;
+	if (io->file_fd >= 0) {
+		if (fstat(io->file_fd, &st))
+			return errno;
+		if (st.st_size < offset + length)
+			return EIO; /* Never silently regrow a truncated container. */
 	}
+	if (write && crypt_storage_encrypt(io->storage, sector, length, bio->gctl_data))
+		return EIO;
 
 	error = transfer(io->fd, bio->gctl_data, length, offset, write);
 	if (error)

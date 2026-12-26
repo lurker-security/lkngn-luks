@@ -23,7 +23,7 @@ int main(void)
 	FILE *f = tmpfile();
 
 	CHECK(f);
-	io.fd = fileno(f);
+	io.fd = io.file_fd = fileno(f);
 	CHECK(!ftruncate(io.fd, io.start + io.length));
 	arc4random_buf(plain, sizeof(plain));
 	arc4random_buf(key, sizeof(key));
@@ -33,7 +33,8 @@ int main(void)
 	memcpy(data, plain, sizeof(data));
 	CHECK(!gate_io_request(&io, &bio));
 	bio.gctl_cmd = BIO_FLUSH;
-	CHECK(!gate_io_request(&io, &bio));
+	/* Only an actual provider can complete DIOCGFLUSH. */
+	CHECK(gate_io_request(&io, &bio) == ENOTTY);
 	CHECK(pread(io.fd, raw, sizeof(raw), io.start + 512) == sizeof(raw));
 	CHECK(memcmp(raw, plain, sizeof(raw)));
 	CHECK(!crypt_storage_decrypt(io.storage, 1, sizeof(raw), raw));
