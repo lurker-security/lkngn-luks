@@ -95,12 +95,13 @@ static int confine(int ctl, int mdctl, const struct gate_io *io)
 	const cap_ioctl_t md_ops[] = { MDIOCQUERY, MDIOCDETACH };
 	const cap_ioctl_t flush = DIOCGFLUSH;
 
-	cap_rights_init(&rights, CAP_IOCTL);
+	cap_rights_init(&rights, CAP_IOCTL, CAP_FLOCK);
 	if (cap_rights_limit(ctl, &rights) ||
 	    cap_ioctls_limit(ctl, gate_ops, ARRAY_SIZE(gate_ops)))
 		return -errno;
 
 	if (mdctl >= 0) {
+		cap_rights_init(&rights, CAP_IOCTL);
 		if (cap_rights_limit(mdctl, &rights) ||
 		    cap_ioctls_limit(mdctl, md_ops, ARRAY_SIZE(md_ops)))
 			return -errno;
@@ -119,9 +120,33 @@ static int confine(int ctl, int mdctl, const struct gate_io *io)
 	return 0;
 }
 
+static volatile sig_atomic_t stop_requested;
+
 static void wake_start(int sig)
 {
-	/* Interrupt G_GATE_CMD_START so an idle worker checks its socket. */
+	/* Also interrupt G_GATE_CMD_START if the signal arrived just before
+	 * entering the ioctl. SIGALRM itself only wakes the worker. */
+	if (sig == SIGTERM) {
+		stop_requested = 1;
+		alarm(1);
+	}
+}
+
+static bool stop_if_idle(int ctl, int unit, const struct gate_io *io)
+{
+	struct g_gate_ctl_destroy destroy = {
+		.gctl_version = G_GATE_VERSION,
+		.gctl_unit = unit
+	};
+
+	/* Never wait behind a concurrent close that needs us to serve a
+	 * flush. GEOM atomically rejects removal of an in-use provider. */
+	if (flock(ctl, LOCK_EX | LOCK_NB))
+		return false;
+	if (!gate_io_sync(io) && !ioctl(ctl, G_GATE_CMD_DESTROY, &destroy))
+		return true; /* Keep the lock until teardown is complete. */
+	flock(ctl, LOCK_UN);
+	return false;
 }
 
 static int serve(int ctl, int unit, struct gate_io *io, void *buffer)
@@ -151,6 +176,11 @@ static int serve(int ctl, int unit, struct gate_io *io, void *buffer)
 				alarm(1);
 			else
 				return -EPIPE;
+		}
+		if (published && stop_requested) {
+			stop_requested = 0;
+			if (stop_if_idle(ctl, unit, io))
+				return 0;
 		}
 		bio.gctl_length = io->capacity;
 		bio.gctl_error = 0;
@@ -198,7 +228,7 @@ int main(void)
 		return EXIT_FAILURE;
 	signal(SIGXFSZ, SIG_IGN);
 	signal(SIGHUP, SIG_IGN);
-	if (sigaction(SIGALRM, &wake, NULL))
+	if (sigaction(SIGALRM, &wake, NULL) || sigaction(SIGTERM, &wake, NULL))
 		return EXIT_FAILURE;
 
 	r = protect_memory();
@@ -255,8 +285,6 @@ report:
 		crypt_backend_memzero(buffer, io.capacity);
 		free(buffer);
 	}
-	if (ctl >= 0)
-		close(ctl);
 	if (io.fd >= 0 && io.fd != GATE_BACKING_FD)
 		close(io.fd);
 	if (mdctl >= 0) {
@@ -265,6 +293,8 @@ report:
 		close(mdctl);
 	}
 	close(GATE_BACKING_FD);
+	if (ctl >= 0)
+		close(ctl);
 	crypt_storage_destroy(io.storage);
 	crypt_backend_destroy();
 	return r ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -10,22 +10,47 @@ dd if=/dev/urandom of="$tmp/data" bs=64k count=4 status=none
 dd if="$tmp/data" of="$dev" bs=64k status=none
 gate_close
 
+identify_worker()
+{
+	geom gate list "mapper/$name" >"$tmp/provider"
+	pid=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v2" {print $5}' "$tmp/provider")
+	unit=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v2" && $4 != 0 {print $3}' "$tmp/provider")
+	[ "$pid" -gt 1 ] && [ "$unit" -ge 0 ] || fail "Missing worker or vnode disk"
+	[ -c "/dev/md$unit" ] || fail "Missing md$unit"
+	case "$(ps -p "$pid" -o args=)" in
+		"cryptsetup-ggate: mapper/$name (cryptsetup-ggate)") ;;
+		*) fail "Unexpected process for $name" ;;
+	esac
+}
+
+wait_exit()
+{
+	for i in $(jot 100); do
+		kill -0 "$pid" 2>/dev/null || return 0
+		sleep 0.05
+	done
+	fail "Worker did not exit"
+}
+
 gate_open -d "$tmp/key"
-geom gate list "mapper/$name" >"$tmp/provider"
-pid=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v2" {print $5}' "$tmp/provider")
-unit=$(awk '$1 == "info:" && $2 == "cryptsetup-LUKS1-v2" && $4 != 0 {print $3}' "$tmp/provider")
-[ "$pid" -gt 1 ] && [ "$unit" -ge 0 ] || fail "Missing worker or vnode disk"
-[ -c "/dev/md$unit" ] || fail "Missing md$unit"
-case "$(ps -p "$pid" -o args=)" in
-	"cryptsetup-ggate: mapper/$name (cryptsetup-ggate)") ;;
-	*) fail "Unexpected process for $name" ;;
-esac
+identify_worker
+exec 8<"$dev"
+kill -TERM "$pid"
+sleep 0.1
+dd if="$dev" of="$tmp/recovered" bs=64k count=4 status=none
+cmp "$tmp/data" "$tmp/recovered"
+exec 8<&-
+identify_worker
+kill -TERM "$pid"
+wait_exit
+active=no
+[ ! -e "$dev" ] && [ ! -e "/dev/md$unit" ] || fail "SIGTERM left a device behind"
+echo "Verified SIGTERM preserves busy devices and closes idle ones"
+
+gate_open -d "$tmp/key"
+identify_worker
 kill -KILL "$pid"
-for i in $(jot 100); do
-	kill -0 "$pid" 2>/dev/null || break
-	sleep 0.05
-done
-if kill -0 "$pid" 2>/dev/null; then fail "Worker did not exit"; fi
+wait_exit
 gate_close
 [ ! -e "/dev/md$unit" ] || fail "Temporary disk left behind"
 gate_open --readonly -d "$tmp/key"
