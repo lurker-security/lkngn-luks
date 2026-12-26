@@ -134,3 +134,37 @@ There is no support for discard, suspend/resume, deferred close, kernel
 keyrings or reencryption. Use `cryptsetup --help` for the available options.
 Filesystem support on each operating system is independent of the LUKS
 format.
+
+## How the mapping works
+
+The common CLI and `lib/luks1` implement header parsing, PBKDF2, keyslot
+handling and anti-forensic splitting. `lib/freebsd` supplies file and
+disk access, activation, I/O and teardown. Each open mapping has a local
+worker that serves ordered GEOM Gate requests at `/dev/mapper/<name>`.
+It calls the existing `crypt_storage` backend with sector numbers relative
+to the payload. Only the physical disk offset includes the LUKS header.
+
+For regular files, the worker creates a temporary `MD_VNODE` disk for
+ciphertext using the same native interface as `mdconfig`. This delegates
+backing writes to the kernel's md thread so UFS writeback can make progress
+while the worker completes a filesystem request. The worker verifies the
+disk's vnode identity against the locked file. A per-attachment label
+guards against detaching a reused unit. An explicitly supplied GEOM disk
+with 512-byte sectors stays attached when the mapping closes.
+
+The library passes the backing descriptor and volume key privately to
+the worker. GEOM contains public mapping properties, including the backing
+path and UUID. The worker locks its memory, disables core dumps and tracing,
+and enters Capsicum capability mode. The library sets the mapped node to
+root-only access before `open` succeeds. Treat users with raw disk access
+as trusted. GEOM tasting and devfs node creation occur before that permission
+change. Apply restrictive devfs rules if the system's default group access
+is too broad.
+
+Unmount first. A busy provider causes `close` to fail with exit status 5.
+The worker forwards flushes to the backing disk and normal close waits for
+teardown. If the worker was terminated unexpectedly, stop all users of the
+device. An idle orphan can be removed with `cryptsetup close`. Reopen and
+check the filesystem before mounting it again. There is no guarantee that
+an interrupted write reached storage. Do not remove or resize the private
+md device by hand.
