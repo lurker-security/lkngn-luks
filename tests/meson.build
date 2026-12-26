@@ -1,5 +1,10 @@
 fs = import('fs')
 
+if use_geom_gate
+    subdir('freebsd')
+    subdir_done()
+endif
+
 # copy images and generators to build directory from where tests run
 test_files_to_copy = [
     'bitlk-images.tar.xz',

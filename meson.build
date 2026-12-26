@@ -26,6 +26,16 @@ conf.set_quoted('PACKAGE_NAME', meson.project_name())
 conf.set_quoted('PACKAGE', meson.project_name())
 conf.set('_GNU_SOURCE', true)
 
+use_geom_gate = host_machine.system() == 'freebsd'
+if use_geom_gate
+    conf.set10('USE_GEOM_GATE', true)
+    # Token APIs use ENOANO to report that authentication is needed.
+    conf.set('ENOANO', 'ENEEDAUTH')
+    if get_option('kernel_crypto') or get_option('keyring')
+        error('Use meson setup --native-file freebsd/meson.ini on FreeBSD.')
+    endif
+endif
+
 default_string_options = [
     'default-loopaes-cipher',
     'default-luks1-cipher',
@@ -338,8 +348,11 @@ if use_passwdqc and get_option('pwquality')
 endif
 
 # ==========================================================================
-# libdevmapper
+# Storage mapping backend
 
+if use_geom_gate
+    mapper_backend = cc.find_library('geom')
+else
 devmapper = dependency('devmapper',
     version: '>= 1.02.03',
     required: false,
@@ -385,6 +398,8 @@ if cc.has_header_symbol('libdevmapper.h', 'DM_UDEV_DISABLE_DISK_RULES_FLAG',
         description: 'Try to use udev synchronisation?')
 else
     warning('The device-mapper library on your system has no udev support, udev support disabled.')
+endif
+mapper_backend = devmapper
 endif
 
 # ==========================================================================

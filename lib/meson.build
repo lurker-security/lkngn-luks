@@ -11,7 +11,7 @@ libcryptsetup_sym_path = join_paths(meson.current_source_dir(), 'libcryptsetup.s
 libcryptsetup_deps = [
     crypto_backend_library,
     uuid,
-    devmapper,
+    mapper_backend,
     libargon2_external,
     jsonc,
     blkid,
