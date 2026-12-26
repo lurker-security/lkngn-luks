@@ -12,6 +12,7 @@ struct payload {
 	off_t start;
 	off_t size;
 	bool readonly;
+	bool truncated;
 	int io_error;
 };
 

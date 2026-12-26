@@ -46,3 +46,20 @@ cmp "$tmp/data" "$tmp/readback"
 close_image
 umount "$tmp/outer"
 echo "Inner FFS and sparse backing store exhaustion checks passed"
+
+# Deliberately bypass the advisory lock on a disposable image without a
+# mounted filesystem. Detect the change even without data requests.
+image=$tmp/truncated
+format_image 17
+perl -e 'truncate($ARGV[0], 8 * 1024 * 1024) or die $!' "$image"
+"$crypt" status "$name" | grep -q 'I/O error: Input/output error'
+before=$(sha256 -q "$image")
+expect_error 1 dd if="$raw" of=/dev/null bs=512 skip=20000 count=1
+expect_error 1 dd if=/dev/zero of="$raw" bs=512 seek=20000 count=1
+test "$(sha256 -q "$image")" = "$before"
+perl -e 'truncate($ARGV[0], 18 * 1024 * 1024) or die $!' "$image"
+expect_error 1 dd if=/dev/zero of="$raw" bs=512 seek=2048 count=1
+expect_error 1 "$crypt" close "$name"
+grep -q 'detached after an earlier I/O error' "$tmp/out"
+test ! -e "/var/run/cryptsetup/$name"
+echo "Truncated backing file refused further I/O, including after regrowth"

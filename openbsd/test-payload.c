@@ -45,6 +45,8 @@ static void round_trip(const char *cipher)
 	assert(payload_read(&p, result, sizeof(result), 0) == sizeof(data));
 	assert(!memcmp(result, data, sizeof(data)));
 	assert(!ftruncate(fd, start + 512));
+	assert(!payload_sync(&p) && p.io_error == EIO);
+	assert(!ftruncate(fd, start + sizeof(data)));
 	assert(payload_read(&p, result, 512, 0) == -EIO && p.io_error == EIO);
 	payload_destroy(&p);
 	explicit_bzero(key, sizeof(key));
