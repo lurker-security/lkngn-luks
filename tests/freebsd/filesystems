@@ -1,0 +1,73 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Usage: filesystems /path/to/cryptsetup [aes|serpent|twofish] [ufs2|ufs1|exfat] [--quick]
+. "$(dirname "$0")/gate-common.sh"
+cipher=${2:-aes}
+fs=${3:-ufs2}
+case "$fs" in
+	ufs1|ufs2) ;;
+	exfat) command -v mount.exfat >/dev/null || fail "Install fusefs-exfat" ;;
+	*) fail "Unknown filesystem $fs" ;;
+esac
+case "${4:-}" in
+	'') set -- --iter-time 5000 ;;
+	--quick) set -- --pbkdf-force-iterations 1000 ;;
+	*) fail "Expected --quick or no additional arguments" ;;
+esac
+
+mount_test()
+{
+	case "$fs" in
+		ufs*) mount -t ufs -o "$1" "$dev" "$mnt" ;;
+		exfat) mount.exfat -o "$1" "$dev" "$mnt" ;;
+	esac
+	mounted=yes
+}
+
+echo "Testing $cipher-xts-plain64 with $fs on $dev"
+truncate -s 256M "$image"
+printf 'disposable passphrase\n' | "$cryptsetup" -q luksFormat --type luks1 \
+	--cipher "$cipher-xts-plain64" --key-size 512 --sector-size 512 \
+	--hash sha512 --pbkdf pbkdf2 "$@" "$image"
+"$cryptsetup" isLuks --type luks1 "$image"
+"$cryptsetup" luksDump "$image" >"$tmp/dump"
+grep -Eq "^Cipher name:[[:space:]]+$cipher$" "$tmp/dump"
+grep -Eq '^Hash spec:[[:space:]]+sha512$' "$tmp/dump"
+grep -Eq '^MK bits:[[:space:]]+512$' "$tmp/dump"
+printf 'disposable passphrase' >"$tmp/key"
+gate_open --type luks1 -d "$tmp/key"
+case "$fs" in
+	ufs*) newfs -O "${fs#ufs}" "$dev" >"$tmp/newfs.log" ;;
+	exfat) mkfs.exfat "$dev" ;;
+esac
+mount_test rw
+"$cryptsetup" status "$name" | grep -q 'is in use'
+expect_exit 5 "$cryptsetup" close "$dev"
+
+pids=
+for i in 1 2 3 4; do
+	dd if=/dev/urandom of="$tmp/input$i" bs=1m count=16 status=none
+done
+for i in 1 2 3 4; do
+	(cp "$tmp/input$i" "$mnt/file $i" && fsync "$mnt/file $i") &
+	pids="$pids $!"
+done
+for pid in $pids; do wait "$pid"; done
+unmount_test
+gate_close
+before=$(sha256 -q "$image")
+
+gate_open -r -d "$tmp/key"
+"$cryptsetup" status "$dev" | grep -q readonly
+if dd if=/dev/zero of="$dev" bs=512 count=1 status=none 2>"$tmp/write-error"; then
+	fail "Write succeeded on read-only provider"
+fi
+mount_test ro
+for i in 1 2 3 4; do
+	[ "$(sha256 -q "$tmp/input$i")" = "$(sha256 -q "$mnt/file $i")" ] ||
+		fail "Checksum mismatch for file $i"
+done
+unmount_test
+gate_close
+[ "$(sha256 -q "$image")" = "$before" ] || fail "Read-only access changed the container"
+echo "Verified $fs persistence and read-only operation"
