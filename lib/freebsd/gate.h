@@ -26,6 +26,15 @@ struct gate_mapping {
 #define GATE_PREFIX "mapper/"
 #define GATE_KEY_MAX 4096
 
+struct gate_state {
+	struct gate_mapping map;
+	pid_t worker;
+	dev_t device;
+	ino_t inode;
+	bool busy;
+};
+
+int gate_lookup(const char *name, struct gate_state *state);
 int gate_name(const char *name, char provider[NAME_MAX]);
 int gate_encode(const struct gate_mapping *map, int fd, char info[G_GATE_INFOSIZE]);
 int gate_decode(struct gate_mapping *map, const char *info, pid_t *worker,

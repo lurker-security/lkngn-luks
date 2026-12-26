@@ -69,6 +69,7 @@ if use_geom_gate
         'freebsd/device.c',
         'freebsd/devpath.c',
         'freebsd/info.c',
+        'freebsd/query.c',
         'freebsd/target.c',
         'freebsd/unsupported.c',
     )
