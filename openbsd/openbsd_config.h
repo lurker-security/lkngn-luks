@@ -18,6 +18,13 @@
 
 #define DEFAULT_LUKS1_HASH "sha512"
 #define DEFAULT_LUKS1_ITER_TIME 5000
+#define DEFAULT_KEYFILE_SIZE_MAXKB 8192
+
+/* Constants referenced by the shared PBKDF utility, even for LUKS1. */
+#define DEFAULT_LUKS2_PBKDF "argon2id"
+#define DEFAULT_LUKS2_ITER_TIME 2000
+#define DEFAULT_LUKS2_MEMORY_KB 1048576
+#define DEFAULT_LUKS2_PARALLEL_THREADS 4
 
 /* Defaults required by the upstream crypto vector tests. */
 #define DEFAULT_PLAIN_HASH "sha256"
