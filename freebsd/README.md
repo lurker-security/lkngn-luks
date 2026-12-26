@@ -203,6 +203,32 @@ on disposable images only.
 `tests/freebsd/luks1-images` also runs in the integration suite. It opens
 copies of ten upstream images, checks the filesystem signature, writes and
 rereads sample data and restores the original plaintext. The complete
-encrypted images must then match their starting SHA-256 checksums. This
-checks existing fixtures on FreeBSD. Live two-way testing with Linux
-device-mapper remains unverified.
+encrypted images must then match their starting SHA-256 checksums.
+
+## Test interoperability with Linux
+
+Run the following from a trusted checkout on an SSH client. Replace the
+two SSH destinations with the test hosts. Both must support batch SSH
+and `sudo -n`. The Linux host needs stock cryptsetup, dmsetup, loop devices,
+dm-crypt and exFAT support including `mkfs.exfat` and `fsck.exfat`. The
+FreeBSD host needs the installed port and exFAT tools described above.
+
+```sh
+for cipher in aes serpent twofish; do
+    tests/freebsd/interop user@linux-host user@freebsd-host "$cipher" || exit 1
+done
+```
+
+Each host creates a fresh 64 MiB LUKS1 image and an exFAT filesystem.
+The peer opens it with the original passphrase, checks the filesystem,
+writes a second file and adds a binary keyfile to slot 7. The creator
+then reopens the returned image read-only with the new key. Both transfers
+check the LUKS UUID, encrypted image SHA-256, full decrypted payload
+SHA-256 and file checksums. Only closed images are copied over SSH.
+Each host serves its own local block device.
+
+The default test uses 512-bit XTS keys and PBKDF2-SHA512 with a 5000 ms
+target. Append `--quick` after the cipher to shorten the test. Scratch
+directories are private to root in `/dev/shm` on Linux and `/var/tmp` on
+FreeBSD. The test creates its own credentials and removes the temporary
+files and mappings when it finishes.
