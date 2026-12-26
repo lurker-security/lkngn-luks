@@ -243,6 +243,7 @@ bool crypt_volume_key_is_set(const struct volume_key *vk)
 	return vk && vk->key;
 }
 
+#ifndef CRYPTSETUP_USERSPACE_ONLY
 bool crypt_volume_key_upload_kernel_key(struct volume_key *vk, key_serial_t keyring)
 {
 	key_serial_t kid;
@@ -278,3 +279,4 @@ void crypt_volume_key_drop_uploaded_kernel_key(struct crypt_device *cd, struct v
 	crypt_unlink_key_from_keyring(cd, vk->key_id);
 	vk->key_id = -1;
 }
+#endif
