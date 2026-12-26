@@ -39,6 +39,7 @@ for second in alias copy; do
 	"$crypt" open --test-passphrase -d "$key" "$active"
 	expect_error 5 "$crypt" open -r -d "$key" "$active" "$alias_name"
 	expect_error 5 "$crypt" luksFormat -q --pbkdf-force-iterations 10000 -d "$key" "$active"
+	expect_error 5 "$crypt" luksUUID -q "$active" --uuid 61993680-cf54-4261-9342-fe05f0440dc0
 	expect_error 5 "$crypt" luksAddKey -q --pbkdf-force-iterations 10000 -d "$key" "$active" "$key"
 	"$crypt" close "$name" > "$tmp/first" 2>&1 &
 	pid=$!

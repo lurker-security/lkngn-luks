@@ -34,6 +34,13 @@ grep -q '^Hash spec:.*sha512' "$tmp/dump"
 grep -q '^MK bits:.*512' "$tmp/dump"
 grep -q '^Key Slot 3: ENABLED' "$tmp/dump"
 echo "CLI format and non-destructive validation passed"
+uuid=0fc65a89-5300-417a-b5fa-56a933443620
+before=$(sha256 -q "$image")
+reject luksUUID "$image" --uuid "$uuid"
+reject luksUUID -q "$image" --uuid invalid
+test "$(sha256 -q "$image")" = "$before"
+./cryptsetup luksUUID -q "$image" --uuid "$uuid"
+test "$(./cryptsetup luksUUID "$image")" = "$uuid"
 ./cryptsetup open --test-passphrase -S 3 --keyfile-offset 6 -d "$key" "$image"
 ./cryptsetup luksOpen --test-passphrase -d - --keyfile-offset 6 "$image" < "$key"
 reject open --test-passphrase -d "$key" "$image"

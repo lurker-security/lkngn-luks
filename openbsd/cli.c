@@ -62,7 +62,7 @@ static const unsigned allowed[ARRAY_SIZE(upstream)] = {
 	[OPT_READONLY_ID] = OPEN,
 	[OPT_TEST_PASSPHRASE_ID] = OPEN,
 	[OPT_TRIES_ID] = OPEN,
-	[OPT_BATCH_MODE_ID] = KEY_INPUT,
+	[OPT_BATCH_MODE_ID] = KEY_INPUT | UUID,
 	[OPT_CIPHER_ID] = FORMAT,
 	[OPT_HASH_ID] = FORMAT,
 	[OPT_KEY_SIZE_ID] = FORMAT,
@@ -73,7 +73,7 @@ static const unsigned allowed[ARRAY_SIZE(upstream)] = {
 	[OPT_SECTOR_SIZE_ID] = FORMAT,
 	[OPT_ALIGN_PAYLOAD_ID] = FORMAT,
 	[OPT_OFFSET_ID] = FORMAT,
-	[OPT_UUID_ID] = FORMAT,
+	[OPT_UUID_ID] = FORMAT | UUID,
 	[OPT_KEY_FILE_ID] = KEY_INPUT,
 	[OPT_KEYFILE_OFFSET_ID] = KEY_INPUT,
 	[OPT_KEYFILE_SIZE_ID] = KEY_INPUT,
@@ -102,7 +102,7 @@ static int parse(poptContext ctx)
 		if (id == (int)ARRAY_SIZE(upstream)) {
 			poptPrintHelp(ctx, stdout, 0);
 			puts("\nActions\n  luksFormat <file> [keyfile]\n  isLuks <file>"
-			     "\n  luksDump <file>\n  luksUUID <file>"
+			     "\n  luksDump <file>\n  luksUUID <file> [--uuid <uuid>]"
 			     "\n  open <file> <name>\n  open --test-passphrase <file>"
 			     "\n  luksAddKey <file> [new-keyfile]"
 			     "\n  luksChangeKey <file> [new-keyfile]"
@@ -481,8 +481,15 @@ static int run(poptContext ctx)
 		r = open_file(cd, args[2]);
 	if (!r && action == DUMP)
 		r = crypt_dump(cd);
-	if (!r && action == UUID)
-		puts(crypt_get_uuid(cd));
+	if (!r && action == UUID) {
+		if (ARG_SET(OPT_UUID_ID)) {
+			if (!ARG_SET(OPT_BATCH_MODE_ID))
+				crypt_set_confirm_callback(cd, noDialog, NULL);
+			set_int_block(1);
+			r = crypt_set_uuid(cd, ARG_STR(OPT_UUID_ID));
+		} else
+			puts(crypt_get_uuid(cd));
+	}
 out:
 	if (r < 0 && !((action == OPEN || action == ADD || action == CHANGE) && r == -EPERM) &&
 	    !((action == STATUS || action == CLOSE) && r == -ENODEV))

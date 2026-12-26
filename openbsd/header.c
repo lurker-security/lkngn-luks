@@ -79,6 +79,29 @@ const char *crypt_get_uuid(struct crypt_device *cd)
 	return crypt_get_type(cd) ? cd->hdr.uuid : NULL;
 }
 
+int crypt_set_uuid(struct crypt_device *cd, const char *uuid)
+{
+	struct luks_phdr hdr;
+	int r;
+
+	if (!crypt_get_type(cd))
+		return -EINVAL;
+	if (uuid && !strcmp(uuid, cd->hdr.uuid))
+		return 0;
+	if (!crypt_confirm(cd, "Change the UUID of this LUKS1 container?"))
+		return -EPERM;
+	r = lock_header(cd, O_RDWR, LOCK_EX);
+	if (r < 0)
+		return r;
+	hdr = cd->hdr;
+	r = LUKS_hdr_uuid_set(&hdr, uuid, cd);
+	r = container_release(cd->dev, r);
+	if (!r)
+		cd->hdr = hdr;
+	crypt_safe_memzero(&hdr, sizeof(hdr));
+	return r;
+}
+
 uint64_t crypt_get_data_offset(struct crypt_device *cd)
 {
 	return crypt_get_type(cd) ? cd->hdr.payloadOffset : 0;
