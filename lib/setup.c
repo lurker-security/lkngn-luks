@@ -841,6 +841,13 @@ static int _crypt_load_luks(struct crypt_device *cd, const char *requested_type,
 	struct luks_phdr hdr = {};
 	int r, version;
 
+#if LUKS1_ONLY
+	/* Do not enter LUKS2 recovery when probing an unknown header. */
+	if (requested_type && !isLUKS1(requested_type))
+		return -ENOTSUP;
+	requested_type = CRYPT_LUKS1;
+#endif
+
 	/* Never load LUKS header over context of another type */
 	if (cd->type && !isLUKS(cd->type)) {
 		log_dbg(cd, "Context is already initialized to type %s", cd->type);
@@ -1184,6 +1191,11 @@ int crypt_load(struct crypt_device *cd,
 
 	log_dbg(cd, "Trying to load %s crypt type from device %s.",
 		requested_type ?: "any", mdata_device_path(cd) ?: "(none)");
+
+#if LUKS1_ONLY
+	if (requested_type && !isLUKS1(requested_type))
+		return -ENOTSUP;
+#endif
 
 	if (!crypt_metadata_device(cd))
 		return -EINVAL;
@@ -3292,6 +3304,11 @@ static int _crypt_format(struct crypt_device *cd,
 
 	log_dbg(cd, "Formatting device %s as type %s.", mdata_device_path(cd) ?: "(none)", type);
 
+#if LUKS1_ONLY
+	if (!isLUKS1(type))
+		return -ENOTSUP;
+#endif
+
 	crypt_reset_null_type(cd);
 
 	r = init_crypto(cd);
@@ -4304,6 +4321,12 @@ int crypt_header_restore(struct crypt_device *cd,
 	}
 
 	version = LUKS2_hdr_version_unlocked(cd, backup_device);
+#if LUKS1_ONLY
+	if (version != 1) {
+		r = -ENOTSUP;
+		goto out;
+	}
+#endif
 	if (!version ||
 	   (requested_type && version == 1 && !isLUKS1(requested_type)) ||
 	   (requested_type && version == 2 && !isLUKS2(requested_type))) {
@@ -7410,6 +7433,10 @@ int crypt_convert(struct crypt_device *cd,
 		return -EINVAL;
 
 	log_dbg(cd, "Converting LUKS device to type %s", type);
+
+#if LUKS1_ONLY
+	return -ENOTSUP;
+#endif
 
 	if ((r = onlyLUKSnoRequirements(cd)))
 		return r;

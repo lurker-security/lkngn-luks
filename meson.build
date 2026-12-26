@@ -29,6 +29,7 @@ conf.set('_GNU_SOURCE', true)
 use_geom_gate = host_machine.system() == 'freebsd'
 if use_geom_gate
     conf.set10('USE_GEOM_GATE', true)
+    conf.set10('LUKS1_ONLY', true)
     # Token APIs use ENOANO to report that authentication is needed.
     conf.set('ENOANO', 'ENEEDAUTH')
     if get_option('kernel_crypto') or get_option('keyring')
