@@ -47,13 +47,16 @@ static int wait_worker(int queue)
 /* Neither GET nor stat can return the backing identity after FUSE dies.
  * Only accept the kernel-recorded unit of one unambiguous private mount.
  * Always tell the caller that final data synchronization was impossible. */
-static int disconnected(const struct mapping_paths *paths, int unit)
+static int disconnected(struct crypt_device *cd, const struct mapping_paths *paths, int unit)
 {
 	int r = mapping_unit_count(unit);
 
 	if (r != 1)
 		return r < 0 ? r : -ESTALE;
 	r = mapping_check_fuse(true);
+	if (r == -EBUSY)
+		crypt_logf(cd, CRYPT_LOG_ERROR,
+			   "Worker disconnected. Finish other FUSE sessions before retrying close.");
 	if (r < 0)
 		return r;
 	r = vnd_detach(paths->disk, unit, true);
@@ -61,10 +64,12 @@ static int disconnected(const struct mapping_paths *paths, int unit)
 		return r;
 	if (unmount(paths->dir, 0) < 0 || rmdir(paths->dir) < 0 || rmdir(paths->base) < 0)
 		return -errno;
+	crypt_logf(cd, CRYPT_LOG_ERROR,
+		   "Disconnected vnd%d detached. Final synchronization could not be verified.", unit);
 	return -EIO;
 }
 
-static int detach(struct mapping_paths *paths)
+static int detach(struct crypt_device *cd, struct mapping_paths *paths)
 {
 	struct mapping_info info;
 	int unit, queue, r;
@@ -74,7 +79,7 @@ static int detach(struct mapping_paths *paths)
 		return unit;
 	r = mapping_read(paths, &info);
 	if (r == -ENXIO)
-		return disconnected(paths, unit);
+		return disconnected(cd, paths, unit);
 	if (r < 0 || info.sync_error)
 		return r < 0 ? r : -info.sync_error;
 	queue = watch_worker(info.worker);
@@ -104,8 +109,10 @@ static int detach(struct mapping_paths *paths)
 	r = wait_worker(queue);
 	if ((rmdir(paths->dir) < 0 || rmdir(paths->base) < 0) && !r)
 		r = -errno;
-	if (!r && info.io_error)
+	if (!r && info.io_error) {
+		crypt_logf(cd, CRYPT_LOG_ERROR, "vnd%d detached after an earlier I/O error.", unit);
 		r = -info.io_error;
+	}
 out:
 	close(queue);
 	return r;
@@ -124,7 +131,7 @@ int crypt_deactivate_by_name(struct crypt_device *cd, const char *name, uint32_t
 	lock = mapping_lock();
 	if (lock < 0)
 		return lock;
-	r = detach(&paths);
+	r = detach(cd, &paths);
 	close(lock);
 	return r;
 }

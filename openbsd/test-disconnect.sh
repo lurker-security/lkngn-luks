@@ -42,6 +42,7 @@ for i in 1 2 3 4 5; do
 done
 test "$(sysctl -n vfs.fuse.fusefs_open_devices)" -eq 1
 expect_error 1 "$crypt" status "$name"
+grep -q 'disconnected FUSE worker' "$tmp/out"
 expect_error 5 "$crypt" open -d "$tmp/key" "$tmp/third" "$late"
 test ! -e "/var/run/cryptsetup/$late"
 expect_error 5 "$crypt" close "$name"
@@ -63,6 +64,7 @@ expect_error 5 "$crypt" close "$name"
 exec 9<&-
 # The stale disk is released, but final synchronization could not be verified.
 expect_error 1 "$crypt" close "$name"
+grep -q 'Final synchronization could not be verified' "$tmp/out"
 test ! -e "/var/run/cryptsetup/$name"
 expect_error 4 "$crypt" status "$name"
 open_image -d "$tmp/key" "$tmp/image"

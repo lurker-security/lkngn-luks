@@ -410,6 +410,10 @@ static int status_mapping(const char *name)
 	r = mapping_query(name, &info, &unit, &busy);
 	if (r == -ENODEV)
 		printf("%s is inactive.\n", name);
+	else if (r == -ENXIO)
+		log_err("%s has a disconnected FUSE worker. Unmount its filesystems and retry close.", name);
+	else if (r == -ESTALE)
+		log_err("%s has an inconsistent vnd attachment. Check the device and retry close.", name);
 	if (r < 0)
 		return r;
 	printf("%s is active%s.\n", info.name, busy ? " and is in use" : "");
