@@ -18,7 +18,7 @@ static const char pass[] = "tty-only-secret\n";
 static int master, slave;
 static pid_t child;
 
-static void start(int format)
+static void start(int format, int background)
 {
 	struct termios attr;
 	pid_t command;
@@ -40,12 +40,23 @@ static void start(int format)
 	if (command < 0)
 		_exit(127);
 	if (command) {
+		if (background) {
+			if (waitpid(command, &status, WUNTRACED) != command ||
+			    !WIFSTOPPED(status) || WSTOPSIG(status) != SIGTTIN ||
+			    tcsetpgrp(STDIN_FILENO, command) || kill(command, SIGCONT))
+				_exit(126);
+		}
 		if (waitpid(command, &status, 0) != command || !WIFEXITED(status) ||
 		    tcgetattr(STDIN_FILENO, &attr) || !(attr.c_lflag & ECHO))
 			_exit(126);
 		_exit(WEXITSTATUS(status));
 	}
 	signal(SIGINT, SIG_DFL);
+	if (background) {
+		if (setpgid(0, 0))
+			_exit(127);
+		signal(SIGTTIN, SIG_IGN);
+	}
 	if (format)
 		execl("./cryptsetup", "cryptsetup", "luksFormat", "--pbkdf-force-iterations",
 		    "10000", image, NULL);
@@ -106,7 +117,7 @@ static void finish(int success)
 
 static void create(const char *first, int match)
 {
-	start(1);
+	start(1, 0);
 	prompt("capital letters): ", 1);
 	answer("YES\n");
 	prompt("Enter new passphrase: ", 0);
@@ -129,23 +140,23 @@ int main(void)
 	create(pass, 0);
 	create(pass, 1);
 
-	start(0);
+	start(0, 1);
 	prompt(": ", 0);
 	answer("wrong\n");
 	prompt(": ", 0);
 	answer(pass);
 	finish(1);
 
-	start(0);
+	start(0, 0);
 	prompt(": ", 0);
 	answer("\003");
 	finish(0);
 
-	start(0);
+	start(0, 0);
 	prompt(": ", 0);
 	finish(0); /* timeout */
 
-	start(0);
+	start(0, 0);
 	prompt(": ", 0);
 	assert(write(master, binary, sizeof(binary) - 1) == (ssize_t)sizeof(binary) - 1);
 	finish(0);
@@ -153,12 +164,12 @@ int main(void)
 	memset(boundary, 'A', sizeof(boundary));
 	strcpy(boundary + DEFAULT_PASSPHRASE_SIZE_MAX, "\n");
 	create(boundary, 1);
-	start(0);
+	start(0, 0);
 	prompt(": ", 0);
 	answer(boundary);
 	finish(1);
 	strcpy(boundary + DEFAULT_PASSPHRASE_SIZE_MAX, "B\n");
-	start(0);
+	start(0, 0);
 	prompt(": ", 0);
 	answer(boundary);
 	finish(0);

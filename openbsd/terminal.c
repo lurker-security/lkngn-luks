@@ -17,6 +17,26 @@ static void cancel_read(int sig)
 	cancelled = 1;
 }
 
+/* With stdout captured, sudo can start the command in a background pty
+ * group with SIGTTIN ignored. Request the foreground before changing any
+ * terminal settings. Never take it from another group with tcsetpgrp. */
+static int foreground(int fd)
+{
+	struct sigaction action = { .sa_handler = SIG_DFL }, saved;
+	pid_t group = tcgetpgrp(fd);
+
+	if (group < 0)
+		return -1;
+	if (group == getpgrp())
+		return 0;
+	if (sigaction(SIGTTIN, &action, &saved) < 0)
+		return -1;
+	raise(SIGTTIN);
+	if (sigaction(SIGTTIN, &saved, NULL) < 0)
+		return -1;
+	return tcgetpgrp(fd) == getpgrp() ? 0 : -1;
+}
+
 /* The common password reader allocates maxlen + 1 bytes. Require a complete
  * line including its delimiter so that no prefix can become a credential. */
 int interactive_pass(const char *prompt, char *pass, size_t maxlen, long timeout)
@@ -36,7 +56,7 @@ int interactive_pass(const char *prompt, char *pass, size_t maxlen, long timeout
 	if (pfd.fd < 0)
 		return -1;
 	sigfillset(&pending);
-	if (sigprocmask(SIG_SETMASK, &pending, &previous) < 0) {
+	if (foreground(pfd.fd) < 0 || sigprocmask(SIG_SETMASK, &pending, &previous) < 0) {
 		close(pfd.fd);
 		return -1;
 	}
