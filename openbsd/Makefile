@@ -118,6 +118,11 @@ check-root: all test-sync test-active
 	sh test-exfat.sh
 	sh test-disconnect.sh
 
+check-installed: all
+	cmp cryptsetup ${SBINDIR}/cryptsetup
+	cmp cryptsetup-vnd ${LIBEXECDIR}/cryptsetup-vnd
+	sh test-defaults.sh ${SBINDIR}/cryptsetup
+
 clean:
 	rm -f ${OBJS} ${OBJS:.o=.d} ${TESTOBJS:.o=} cryptsetup cryptsetup-vnd \
 	    libcryptsetup.map libcryptsetup.pc ${LIBS}
@@ -129,4 +134,4 @@ clean:
 -include ${dep}
 .endfor
 
-.PHONY: install install-helper all check check-root clean
+.PHONY: install install-helper all check check-root check-installed clean
