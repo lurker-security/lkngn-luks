@@ -40,8 +40,16 @@ libcryptsetup.a: ${LIBOBJS}
 	rm -f $@
 	${AR} rcs $@ ${LIBOBJS}
 
-libcryptsetup.so.1.0: ${LIBOBJS}
-	${CC} -shared -Wl,-z,defs ${LDFLAGS} -o $@ ${LIBOBJS} ${LDLIBS} -luuid -lc
+# Flatten the upstream symbol versions into one public API list. OpenBSD
+# exports the implemented subset, with no legacy Linux ABI aliases.
+libcryptsetup.map: ${LIBDIR}/libcryptsetup.sym
+	awk 'BEGIN { print "{ global:" } \
+	    $$1 ~ /^crypt_[a-z0-9_]+;$$/ && !seen[$$1]++ { print $$1 } \
+	    END { print "local: *; };" }' ${.ALLSRC} > $@
+
+libcryptsetup.so.1.0: ${LIBOBJS} libcryptsetup.map
+	${CC} -shared -Wl,-z,defs,--undefined-version,--version-script=libcryptsetup.map \
+	    ${LDFLAGS} -o $@ ${LIBOBJS} ${LDLIBS} -luuid -lc
 
 crypto-vectors: crypto-vectors.o ${CRYPTO}
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} ${LDLIBS}
@@ -88,7 +96,7 @@ check-root: all test-sync test-active
 	sh test-disconnect.sh
 
 clean:
-	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload test-sync test-active test-tty
+	rm -f ${OBJS} cryptsetup cryptsetup-vnd libcryptsetup.map ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload test-sync test-active test-tty
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@

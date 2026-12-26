@@ -10,3 +10,4 @@ cryptsetup-vnd
 test-sync
 test-active
 test-tty
+libcryptsetup.map
