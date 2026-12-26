@@ -85,6 +85,15 @@ static int crypt_sector_iv_init(struct crypt_sector_iv *ctx,
 			return -EINVAL;
 
 		hash_size = crypt_hash_size(++hash_name);
+#ifdef CRYPTSETUP_USERSPACE_ONLY
+		/* Legacy LUKS1 ESSIV names the first 256 bits of Whirlpool
+		 * wp256. Ask the backend for that prefix only for this IV. */
+		if (hash_size < 0 && !strcasecmp(hash_name, "wp256") &&
+		    crypt_hash_size("whirlpool") == 64) {
+			hash_name = "whirlpool";
+			hash_size = 32;
+		}
+#endif
 		if (hash_size < 0)
 			return -ENOENT;
 

@@ -54,7 +54,8 @@ static void check_header(const char *image, const char *keyfile)
 	assert(!crypt_keyslot_area(cd, 0, &offset, &length));
 	assert(offset >= 1024 && offset + length <= 4096 * 512);
 	assert(!crypt_load(cd, NULL, NULL));
-	if (strstr(image, "-xts-plain64-") || strstr(image, "-cbc-essiv-sha256-"))
+	if (strstr(image, "-xts-plain64-") || strstr(image, "-cbc-essiv-sha256-") ||
+	    strstr(image, "-xts-essiv-wp256-"))
 		check_unlock(cd, keyfile);
 	crypt_free(cd);
 }
