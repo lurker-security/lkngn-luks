@@ -39,10 +39,12 @@ changing `PREFIX` or `LIBEXECDIR` because the helper path is compiled in.
 
 ## Create, write and reopen an FFSv2 volume
 
-Use a fresh directory on a local filesystem with at least 130 MiB free.
-Both `luksFormat` and `newfs` destroy existing data. Run these steps in the
-same shell and stop if any step fails. Choose a passphrase at the terminal
-and enter `YES` when asked to confirm formatting.
+Use a fresh directory on a local filesystem with at least 150 MiB free.
+Both `luksFormat` and `newfs` are destructive. Start with a new file.
+`luksFormat` writes the header and keyslots. Existing bytes in the payload
+area remain unchanged. To encrypt existing data, copy it into the mounted
+filesystem. Run these steps in the same shell and stop if any step fails.
+Choose a passphrase at the terminal and enter `YES` to confirm formatting.
 
 ```sh
 set -eu
