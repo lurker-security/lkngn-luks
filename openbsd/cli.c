@@ -6,6 +6,7 @@
  */
 
 #include <sys/resource.h>
+#include <sys/mman.h>
 #include <err.h>
 #include "cryptsetup.h"
 #include "cryptsetup_args.h"
@@ -25,13 +26,14 @@ static const struct poptOption upstream[] = {
 };
 
 enum action {
-	IS_LUKS = 1, DUMP = 2, UUID = 4
+	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8
 };
 
 static const struct {
 	const char *name;
 	enum action action;
 } commands[] = {
+	{ FORMAT_ACTION, FORMAT },
 	{ ISLUKS_ACTION, IS_LUKS },
 	{ LUKSDUMP_ACTION, DUMP },
 	{ UUID_ACTION, UUID }
@@ -39,6 +41,23 @@ static const struct {
 
 /* Only advertise switches implemented by this backend. */
 static const unsigned allowed[ARRAY_SIZE(upstream)] = {
+	[OPT_BATCH_MODE_ID] = FORMAT,
+	[OPT_CIPHER_ID] = FORMAT,
+	[OPT_HASH_ID] = FORMAT,
+	[OPT_KEY_SIZE_ID] = FORMAT,
+	[OPT_KEY_SLOT_ID] = FORMAT,
+	[OPT_ITER_TIME_ID] = FORMAT,
+	[OPT_PBKDF_ID] = FORMAT,
+	[OPT_PBKDF_FORCE_ITERATIONS_ID] = FORMAT,
+	[OPT_SECTOR_SIZE_ID] = FORMAT,
+	[OPT_ALIGN_PAYLOAD_ID] = FORMAT,
+	[OPT_OFFSET_ID] = FORMAT,
+	[OPT_UUID_ID] = FORMAT,
+	[OPT_KEY_FILE_ID] = FORMAT,
+	[OPT_KEYFILE_OFFSET_ID] = FORMAT,
+	[OPT_KEYFILE_SIZE_ID] = FORMAT,
+	[OPT_TIMEOUT_ID] = FORMAT,
+	[OPT_VERIFY_PASSPHRASE_ID] = FORMAT,
 	[OPT_DEBUG_ID] = UINT_MAX,
 	[OPT_VERBOSE_ID] = UINT_MAX,
 	[OPT_TYPE_ID] = UINT_MAX
@@ -61,7 +80,7 @@ static int parse(poptContext ctx)
 
 		if (id == (int)ARRAY_SIZE(upstream)) {
 			poptPrintHelp(ctx, stdout, 0);
-			puts("\nActions\n  isLuks <file>\n  luksDump <file>\n  luksUUID <file>");
+			puts("\nActions\n  luksFormat <file> [keyfile]\n  isLuks <file>\n  luksDump <file>\n  luksUUID <file>");
 			return 0;
 		}
 		if (id == (int)ARRAY_SIZE(upstream) + 1) {
@@ -88,6 +107,95 @@ static int parse(poptContext ctx)
 	return 1;
 }
 
+static int configure_pbkdf(struct crypt_device *cd)
+{
+	struct crypt_pbkdf_type kdf = *crypt_get_pbkdf_type(cd);
+
+	if (ARG_SET(OPT_PBKDF_ID) && strcmp(ARG_STR(OPT_PBKDF_ID), CRYPT_KDF_PBKDF2))
+		return -ENOTSUP;
+	if (ARG_SET(OPT_ITER_TIME_ID))
+		kdf.time_ms = ARG_UINT32(OPT_ITER_TIME_ID);
+	if (ARG_SET(OPT_PBKDF_FORCE_ITERATIONS_ID)) {
+		if (ARG_SET(OPT_ITER_TIME_ID))
+			return -EINVAL;
+		kdf.time_ms = 0;
+		kdf.iterations = ARG_UINT32(OPT_PBKDF_FORCE_ITERATIONS_ID);
+		kdf.flags = CRYPT_PBKDF_NO_BENCHMARK;
+	}
+	return crypt_set_pbkdf_type(cd, &kdf);
+}
+
+static int read_secret(struct crypt_device *cd, const char *file, const char *prompt,
+		       bool creating, uint64_t offset, uint32_t limit, char **key, size_t *len)
+{
+	int r;
+	bool verify = ARG_SET(OPT_VERIFY_PASSPHRASE_ID) ||
+		      (creating && !ARG_SET(OPT_BATCH_MODE_ID));
+
+	if (offset > INT64_MAX || limit > INT_MAX || ARG_UINT32(OPT_TIMEOUT_ID) > INT_MAX / 1000)
+		return -EINVAL;
+	r = tools_get_key(prompt, key, len, offset, limit, file, ARG_UINT32(OPT_TIMEOUT_ID),
+			  verify, 0, cd);
+	if (quit)
+		return -EINTR;
+	if (!r && creating && !*len) {
+		log_err("Refusing an empty new passphrase.");
+		return -EINVAL;
+	}
+	return r;
+}
+
+static int format_file(struct crypt_device *cd, const char *file)
+{
+	struct crypt_params_luks1 p = {
+		.hash = ARG_STR(OPT_HASH_ID),
+		.data_alignment = ARG_UINT32(OPT_ALIGN_PAYLOAD_ID)
+	};
+	const char *spec = ARG_STR(OPT_CIPHER_ID) ?: DEFAULT_CIPHER(LUKS1);
+	char cipher[MAX_CIPHER_LEN], mode[MAX_CIPHER_LEN], *pass = NULL;
+	char message[PATH_MAX + 128];
+	uint32_t bits = ARG_SET(OPT_KEY_SIZE_ID) ? ARG_UINT32(OPT_KEY_SIZE_ID) : DEFAULT_LUKS1_KEYBITS;
+	int r, slot = ARG_INT32(OPT_KEY_SLOT_ID);
+	size_t len = 0;
+
+	if ((file && ARG_SET(OPT_KEY_FILE_ID)) || (bits != 256 && bits != 512) ||
+	    (ARG_SET(OPT_SECTOR_SIZE_ID) && ARG_UINT32(OPT_SECTOR_SIZE_ID) != SECTOR_SIZE) ||
+	    crypt_parse_name_and_mode(spec, cipher, NULL, mode) ||
+	    strlen(spec) != strlen(cipher) + strlen(mode) + 1)
+		return -EINVAL;
+	r = crypt_set_data_offset(cd, ARG_UINT64(OPT_OFFSET_ID));
+	if (r < 0)
+		return r;
+	r = configure_pbkdf(cd);
+	if (r < 0)
+		return r;
+	if (!ARG_SET(OPT_BATCH_MODE_ID)) {
+		snprintf(message, sizeof(message), "Formatting %s will overwrite existing data.",
+			 crypt_get_device_name(cd));
+		if (!noDialog(message, NULL)) {
+			log_err("Format cancelled. Use --batch-mode for non-interactive formatting.");
+			return -ECANCELED;
+		}
+	}
+	r = read_secret(cd, file ?: ARG_STR(OPT_KEY_FILE_ID), "Enter new passphrase: ", true,
+			ARG_UINT64(OPT_KEYFILE_OFFSET_ID), ARG_UINT32(OPT_KEYFILE_SIZE_ID), &pass, &len);
+	if (r < 0)
+		goto out;
+	/* Defer normal interrupts through publication of the first keyslot. */
+	set_int_block(1);
+	r = crypt_format(cd, CRYPT_LUKS1, cipher, mode, ARG_STR(OPT_UUID_ID),
+			 NULL, bits / 8, &p);
+	if (!r)
+		r = crypt_keyslot_add_by_volume_key(cd, slot, NULL, 0, pass, len);
+	if (r >= 0) {
+		tools_keyslot_msg(r, CREATED);
+		r = 0;
+	}
+out:
+	crypt_safe_free(pass);
+	return r;
+}
+
 static int run(poptContext ctx)
 {
 	struct crypt_device *cd = NULL;
@@ -97,12 +205,13 @@ static int run(poptContext ctx)
 	size_t i;
 	int r;
 
-	if (!args || !args[0] || !args[1] || args[2])
+	if (!args || !args[0] || !args[1])
 		return -EINVAL;
 	for (i = 0; i < ARRAY_SIZE(commands); i++)
 		if (!strcmp(args[0], commands[i].name))
 			action = commands[i].action;
-	if (!action)
+	if (!action || (args[2] && (action != FORMAT || args[3])) ||
+	    ARG_INT32(OPT_KEY_SLOT_ID) >= crypt_keyslot_max(CRYPT_LUKS1))
 		return -EINVAL;
 	for (i = 1; i < ARRAY_SIZE(allowed); i++)
 		if (ARG_SET(i) && !(allowed[i] & action))
@@ -116,7 +225,14 @@ static int run(poptContext ctx)
 		crypt_set_debug_level(CRYPT_DEBUG_ALL);
 	crypt_set_log_callback(NULL, action == IS_LUKS ? quiet_log : tool_log, &log_params);
 	r = crypt_init(&cd, args[1]);
-	if (!r)
+	if (!r && action == FORMAT) {
+		if (mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
+			r = -errno;
+		else {
+			set_int_handler(0);
+			r = format_file(cd, args[2]);
+		}
+	} else if (!r)
 		r = crypt_load(cd, action == IS_LUKS ? NULL : CRYPT_LUKS1, NULL);
 	if (!r && action == DUMP)
 		r = crypt_dump(cd);
@@ -148,6 +264,10 @@ int main(int argc, const char **argv)
 		options[n] = upstream[i];
 		if (i == OPT_TYPE_ID)
 			options[n].descrip = "Metadata type (luks1)";
+		if (i == OPT_PBKDF_ID)
+			options[n].descrip = "Password derivation algorithm (pbkdf2)";
+		if (i == OPT_CIPHER_ID)
+			options[n].descrip = "Cipher and mode (default aes-xts-plain64)";
 		n++;
 	}
 	ctx = poptGetContext(PACKAGE_NAME, argc, argv, options, 0);

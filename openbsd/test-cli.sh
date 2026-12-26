@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Use a fixed iteration count only for short-lived regression images.
+set -eu
+umask 077
+tmp=$(mktemp -d /tmp/cryptsetup-cli.XXXXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+image=$tmp/container
+key=$tmp/key
+printf 'prefix\000secret\nkey\377' > "$key"
+dd if=/dev/zero of="$image" bs=1m seek=7 count=1 2>/dev/null
+before=$(sha256 -q "$image")
+reject()
+{
+	if ./cryptsetup "$@" </dev/null >/dev/null 2>&1; then
+		echo "Unexpected success for $*" >&2
+		exit 1
+	fi
+}
+reject luksFormat -d "$key" "$image"
+for invalid in '--type luks2' '--sector-size 4096' '--key-size 257' '--key-slot 8' \
+    '--pbkdf argon2id' '--iter-time 0' '--cipher cipher_null-ecb' '--hash nonexistent'; do
+	reject -q luksFormat $invalid -d "$key" "$image"
+done
+test "$(sha256 -q "$image")" = "$before"
+./cryptsetup -q luksFormat --type luks1 --pbkdf pbkdf2 --pbkdf-force-iterations 10000 \
+	--sector-size 512 -S 3 --keyfile-offset 6 "$image" "$key"
+./cryptsetup isLuks "$image"
+./cryptsetup luksDump "$image" > "$tmp/dump"
+grep -q '^Cipher name:.*aes' "$tmp/dump"
+grep -q '^Cipher mode:.*xts-plain64' "$tmp/dump"
+grep -q '^Hash spec:.*sha512' "$tmp/dump"
+grep -q '^MK bits:.*512' "$tmp/dump"
+grep -q '^Key Slot 3: ENABLED' "$tmp/dump"
+echo "CLI format and non-destructive validation passed"

@@ -44,6 +44,7 @@ test-api: test-api.o libcryptsetup.so.1.0
 
 check: all test-device test-api crypto-vectors
 	sh test-images.sh
+	sh test-cli.sh
 	./test-device
 	./crypto-vectors
 
