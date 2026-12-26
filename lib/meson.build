@@ -73,6 +73,7 @@ if use_geom_gate
         'freebsd/devpath.c',
         'freebsd/info.c',
         'freebsd/launch.c',
+        'freebsd/md.c',
         'freebsd/query.c',
         'freebsd/target.c',
         'freebsd/unsupported.c',
