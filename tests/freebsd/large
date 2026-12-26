@@ -1,0 +1,53 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Requires a filesystem with sparse file support and 7 GiB of free space.
+. "$(dirname "$0")/gate-common.sh"
+free_kb=$(df -k "$tmp" | awk 'NR == 2 { print $4 }')
+[ "$free_kb" -ge 7340032 ] || fail "Insufficient space for the large-file test"
+key=$tmp/key
+printf 'large-test' >"$key"
+truncate -s 3T "$image"
+"$cryptsetup" -q luksFormat --type luks1 --pbkdf-force-iterations 1000 \
+	--offset 4096 --cipher aes-xts-plain64 "$image" "$key"
+gate_open -d "$key"
+
+# Use identical plaintext at addresses differing only in the high word of
+# the sector number, and at the last two sectors of the decrypted device.
+low=1111
+high=$((low + 4294967296))
+last=$((3 * 1024 * 1024 * 1024 * 2 - 4096 - 2))
+dd if=/dev/urandom of="$tmp/input" bs=512 count=2 status=none
+for sector in "$low" "$high" "$last"; do
+	dd if="$tmp/input" of="$dev" bs=512 seek="$sector" status=none
+done
+gate_close
+for sector in "$low" "$high"; do
+	dd if="$image" of="$tmp/raw$sector" bs=512 skip=$((sector + 4096)) count=2 status=none
+done
+if cmp -s "$tmp/raw$low" "$tmp/raw$high"; then fail "plain64 IV wrapped"; fi
+gate_open -r -d "$key"
+for sector in "$low" "$high" "$last"; do
+	dd if="$dev" of="$tmp/read" bs=512 skip="$sector" count=2 status=none
+	cmp "$tmp/input" "$tmp/read"
+done
+gate_close
+echo "Verified 64-bit addressing on a sparse 3 TiB image"
+
+truncate -s 6G "$image"
+gate_open -d "$key"
+newfs -O 2 "$dev" >"$tmp/newfs.log"
+mount -t ufs "$dev" "$mnt"
+mounted=yes
+dd if=/dev/urandom of="$mnt/large" bs=1m count=4097 status=none
+fsync "$mnt/large"
+before=$(sha256 -q "$mnt/large")
+unmount_test
+gate_close
+gate_open -r -d "$key"
+mount -t ufs -o ro "$dev" "$mnt"
+mounted=yes
+[ "$(stat -f %z "$mnt/large")" -eq $((4097 * 1024 * 1024)) ]
+[ "$(sha256 -q "$mnt/large")" = "$before" ]
+unmount_test
+gate_close
+echo "Verified a 4097 MiB UFS2 file with SHA-256 $before"
