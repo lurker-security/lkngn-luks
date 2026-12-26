@@ -43,3 +43,20 @@ reject open --test-passphrase "$image" accidental-name
 reject open "$image"
 reject open "$image" ../invalid
 echo "Credential checks and mapping argument validation passed"
+
+new=$tmp/new
+printf 'prefix2\000x\377\nyz' > "$new"
+before=$(sha256 -q "$image")
+reject luksAddKey -q --pbkdf-force-iterations 10000 -d "$key" "$image" "$new"
+reject luksAddKey -q --new-key-slot 8 --keyfile-offset 6 -d "$key" "$image" "$new"
+reject luksAddKey -q --new-key-slot 4 -S 0 --keyfile-offset 6 -d "$key" "$image" "$new"
+reject luksAddKey -q -S 3 --keyfile-offset 6 -d "$key" "$image" "$new"
+test "$(sha256 -q "$image")" = "$before"
+./cryptsetup luksAddKey -q --pbkdf-force-iterations 10000 -d "$key" --keyfile-offset 6 \
+	-S 3 --new-key-slot 7 --new-keyfile "$new" --new-keyfile-offset 7 --new-keyfile-size 5 "$image"
+./cryptsetup open --test-passphrase -S 7 -d "$new" --keyfile-offset 7 -l 5 "$image"
+./cryptsetup open --test-passphrase -S 3 -d "$key" --keyfile-offset 6 "$image"
+./cryptsetup luksAddKey -q --pbkdf-force-iterations 10000 -S 0 -d "$new" \
+	--keyfile-offset 7 -l 5 "$image" "$key"
+./cryptsetup open --test-passphrase -S 0 -d "$key" "$image"
+echo "Independent CLI keyslots and keyfile ranges passed"

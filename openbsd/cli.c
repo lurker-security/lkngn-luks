@@ -28,13 +28,15 @@ static const struct poptOption upstream[] = {
 };
 
 enum action {
-	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8, STATUS = 16, CLOSE = 32, OPEN = 64
+	IS_LUKS = 1, DUMP = 2, UUID = 4, FORMAT = 8, STATUS = 16, CLOSE = 32, OPEN = 64,
+	ADD = 128
 };
 
 static const struct {
 	const char *name;
 	enum action action;
 } commands[] = {
+	{ ADDKEY_ACTION, ADD },
 	{ OPEN_ACTION, OPEN },
 	{ "luksOpen", OPEN },
 	{ STATUS_ACTION, STATUS },
@@ -48,26 +50,30 @@ static const struct {
 
 /* Only advertise switches implemented by this backend. */
 static const unsigned allowed[ARRAY_SIZE(upstream)] = {
+	[OPT_NEW_KEY_SLOT_ID] = ADD,
+	[OPT_NEW_KEYFILE_ID] = ADD,
+	[OPT_NEW_KEYFILE_OFFSET_ID] = ADD,
+	[OPT_NEW_KEYFILE_SIZE_ID] = ADD,
 	[OPT_READONLY_ID] = OPEN,
 	[OPT_TEST_PASSPHRASE_ID] = OPEN,
 	[OPT_TRIES_ID] = OPEN,
-	[OPT_BATCH_MODE_ID] = FORMAT | OPEN,
+	[OPT_BATCH_MODE_ID] = FORMAT | OPEN | ADD,
 	[OPT_CIPHER_ID] = FORMAT,
 	[OPT_HASH_ID] = FORMAT,
 	[OPT_KEY_SIZE_ID] = FORMAT,
-	[OPT_KEY_SLOT_ID] = FORMAT | OPEN,
-	[OPT_ITER_TIME_ID] = FORMAT,
-	[OPT_PBKDF_ID] = FORMAT,
-	[OPT_PBKDF_FORCE_ITERATIONS_ID] = FORMAT,
+	[OPT_KEY_SLOT_ID] = FORMAT | OPEN | ADD,
+	[OPT_ITER_TIME_ID] = FORMAT | ADD,
+	[OPT_PBKDF_ID] = FORMAT | ADD,
+	[OPT_PBKDF_FORCE_ITERATIONS_ID] = FORMAT | ADD,
 	[OPT_SECTOR_SIZE_ID] = FORMAT,
 	[OPT_ALIGN_PAYLOAD_ID] = FORMAT,
 	[OPT_OFFSET_ID] = FORMAT,
 	[OPT_UUID_ID] = FORMAT,
-	[OPT_KEY_FILE_ID] = FORMAT | OPEN,
-	[OPT_KEYFILE_OFFSET_ID] = FORMAT | OPEN,
-	[OPT_KEYFILE_SIZE_ID] = FORMAT | OPEN,
-	[OPT_TIMEOUT_ID] = FORMAT | OPEN,
-	[OPT_VERIFY_PASSPHRASE_ID] = FORMAT | OPEN,
+	[OPT_KEY_FILE_ID] = FORMAT | OPEN | ADD,
+	[OPT_KEYFILE_OFFSET_ID] = FORMAT | OPEN | ADD,
+	[OPT_KEYFILE_SIZE_ID] = FORMAT | OPEN | ADD,
+	[OPT_TIMEOUT_ID] = FORMAT | OPEN | ADD,
+	[OPT_VERIFY_PASSPHRASE_ID] = FORMAT | OPEN | ADD,
 	[OPT_DEBUG_ID] = UINT_MAX,
 	[OPT_VERBOSE_ID] = UINT_MAX,
 	[OPT_TYPE_ID] = UINT_MAX
@@ -93,6 +99,7 @@ static int parse(poptContext ctx)
 			puts("\nActions\n  luksFormat <file> [keyfile]\n  isLuks <file>"
 			     "\n  luksDump <file>\n  luksUUID <file>"
 			     "\n  open <file> <name>\n  open --test-passphrase <file>"
+			     "\n  luksAddKey <file> [new-keyfile]"
 			     "\n  status <name>\n  close <name>");
 			return 0;
 		}
@@ -209,6 +216,60 @@ out:
 	return r;
 }
 
+static int add_key(struct crypt_device *cd, const char *new_file)
+{
+	int old_slot = ARG_INT32(OPT_KEY_SLOT_ID);
+	int new_slot = ARG_INT32(OPT_NEW_KEY_SLOT_ID);
+	size_t key_len = crypt_get_volume_key_size(cd), len = 0, new_len = 0;
+	char *key, *pass = NULL, *new_pass = NULL;
+	int r;
+
+	if (new_file && ARG_SET(OPT_NEW_KEYFILE_ID))
+		return -EINVAL;
+	/* Preserve the upstream -S shorthand for selecting a new slot. */
+	if (!ARG_SET(OPT_NEW_KEY_SLOT_ID)) {
+		new_slot = old_slot;
+		old_slot = CRYPT_ANY_SLOT;
+	}
+	if (new_slot != CRYPT_ANY_SLOT && crypt_keyslot_status(cd, new_slot) != CRYPT_SLOT_INACTIVE)
+		return -EEXIST;
+	r = configure_pbkdf(cd);
+	if (r < 0)
+		return r;
+	key = crypt_safe_alloc(key_len);
+	if (!key)
+		return -ENOMEM;
+
+	set_int_handler(0);
+	r = read_secret(cd, ARG_STR(OPT_KEY_FILE_ID), "Enter existing passphrase: ", false,
+			ARG_UINT64(OPT_KEYFILE_OFFSET_ID), ARG_UINT32(OPT_KEYFILE_SIZE_ID), &pass, &len);
+	if (!r)
+		r = crypt_volume_key_get(cd, old_slot, key, &key_len, pass, len);
+	crypt_safe_free(pass);
+	if (r < 0 || quit) {
+		tools_passphrase_msg(r);
+		if (quit)
+			r = -EINTR;
+		goto out;
+	}
+	tools_keyslot_msg(r, UNLOCKED);
+	r = read_secret(cd, new_file ?: ARG_STR(OPT_NEW_KEYFILE_ID), "Enter new passphrase: ", true,
+			ARG_UINT64(OPT_NEW_KEYFILE_OFFSET_ID), ARG_UINT32(OPT_NEW_KEYFILE_SIZE_ID),
+			&new_pass, &new_len);
+	if (!r) {
+		set_int_block(1);
+		r = crypt_keyslot_add_by_volume_key(cd, new_slot, key, key_len, new_pass, new_len);
+	}
+	if (r >= 0) {
+		tools_keyslot_msg(r, CREATED);
+		r = 0;
+	}
+out:
+	crypt_safe_free(key);
+	crypt_safe_free(new_pass);
+	return r;
+}
+
 static int open_file(struct crypt_device *cd, const char *name)
 {
 	const char *file = ARG_STR(OPT_KEY_FILE_ID);
@@ -301,8 +362,9 @@ static int run(poptContext ctx)
 	for (i = 0; i < ARRAY_SIZE(commands); i++)
 		if (!strcmp(args[0], commands[i].name))
 			action = commands[i].action;
-	if (!action || (args[2] && ((action != FORMAT && action != OPEN) || args[3])) ||
+	if (!action || (args[2] && ((action != FORMAT && action != OPEN && action != ADD) || args[3])) ||
 	    (action == OPEN && (!!args[2] == ARG_SET(OPT_TEST_PASSPHRASE_ID))) ||
+	    ARG_INT32(OPT_NEW_KEY_SLOT_ID) >= crypt_keyslot_max(CRYPT_LUKS1) ||
 	    ARG_INT32(OPT_KEY_SLOT_ID) >= crypt_keyslot_max(CRYPT_LUKS1))
 		return -EINVAL;
 	for (i = 1; i < ARRAY_SIZE(allowed); i++)
@@ -328,7 +390,7 @@ static int run(poptContext ctx)
 		goto out;
 	}
 	r = crypt_init(&cd, args[1]);
-	if (!r && (action == FORMAT || action == OPEN) &&
+	if (!r && (action == FORMAT || action == OPEN || action == ADD) &&
 	    mlockall(MCL_CURRENT | MCL_FUTURE) < 0)
 		r = -errno;
 	if (!r && action == FORMAT) {
@@ -336,6 +398,8 @@ static int run(poptContext ctx)
 		r = format_file(cd, args[2]);
 	} else if (!r)
 		r = crypt_load(cd, action == IS_LUKS ? NULL : CRYPT_LUKS1, NULL);
+	if (!r && action == ADD)
+		r = add_key(cd, args[2]);
 	if (!r && action == OPEN)
 		r = open_file(cd, args[2]);
 	if (!r && action == DUMP)
@@ -343,7 +407,8 @@ static int run(poptContext ctx)
 	if (!r && action == UUID)
 		puts(crypt_get_uuid(cd));
 out:
-	if (r < 0 && !(action == OPEN && r == -EPERM) && !((action == STATUS || action == CLOSE) && r == -ENODEV))
+	if (r < 0 && !((action == OPEN || action == ADD) && r == -EPERM) &&
+	    !((action == STATUS || action == CLOSE) && r == -ENODEV))
 		log_err("%s: %s", args[0], strerror(-r));
 	crypt_free(cd);
 	show_status(r);
