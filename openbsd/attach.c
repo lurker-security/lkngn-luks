@@ -80,6 +80,13 @@ static int attach(void)
 	pid_t worker = -1;
 	int lock, r, ack, unit;
 
+	/* Reject old layouts before reading the variable-sized description.
+	 * The following bytes belong exclusively to the key-holding worker. */
+	if (recv(MAPPING_CONTROL_FD, &info.version, sizeof(info.version),
+		 MSG_PEEK | MSG_WAITALL) != sizeof(info.version))
+		return -EPIPE;
+	if (info.version != MAPPING_VERSION)
+		return -EPROTO;
 	if (recv(MAPPING_CONTROL_FD, &info, sizeof(info), MSG_WAITALL) != sizeof(info))
 		return -EPIPE;
 	if (info.version != MAPPING_VERSION || info.flags & ~CRYPT_ACTIVATE_READONLY ||
@@ -98,6 +105,9 @@ static int attach(void)
 	if (r != -ENODEV)
 		return r >= 0 ? -EEXIST : r;
 	r = mapping_check_fuse(false);
+	if (r < 0)
+		return r;
+	r = mapping_check_image(&info, MAPPING_IMAGE_FD);
 	if (r < 0)
 		return r;
 	unit = -1;

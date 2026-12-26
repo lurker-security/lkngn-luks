@@ -162,16 +162,12 @@ int mapping_mounted(const struct mapping_paths *paths)
 	return 0;
 }
 
-int mapping_read(const struct mapping_paths *paths, struct mapping_info *info)
+static int read_info(const char *path, struct mapping_info *info)
 {
-	struct mapping_paths check;
 	ssize_t n;
 	int fd, r;
 
-	r = mapping_mounted(paths);
-	if (r <= 0)
-		return r ? r : -ENODEV;
-	fd = open(paths->info, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0)
 		return -errno;
 	do {
@@ -184,9 +180,54 @@ int mapping_read(const struct mapping_paths *paths, struct mapping_info *info)
 	if (n != sizeof(*info) || info->version != MAPPING_VERSION || info->worker < 2 ||
 	    info->name[sizeof(info->name) - 1] || info->path[sizeof(info->path) - 1] ||
 	    info->cipher[sizeof(info->cipher) - 1] || info->mode[sizeof(info->mode) - 1] ||
-	    info->uuid[sizeof(info->uuid) - 1] || mapping_paths(&check, info->name) ||
-	    strcmp(paths->base, check.base))
+	    info->uuid[sizeof(info->uuid) - 1])
 		return -EPROTO;
+	return 0;
+}
+
+int mapping_read(const struct mapping_paths *paths, struct mapping_info *info)
+{
+	struct mapping_paths check;
+	int r = mapping_mounted(paths);
+
+	if (r <= 0)
+		return r ? r : -ENODEV;
+	r = read_info(paths->info, info);
+	if (!r && (mapping_paths(&check, info->name) || strcmp(paths->base, check.base)))
+		return -EPROTO;
+	return r;
+}
+
+/* The namespace lock serializes this comparison with all activations and
+ * closes. Use identities from the actual descriptors, even for hard links,
+ * renamed images and deleted paths. Do not recurse into getmntinfo(). */
+int mapping_check_image(struct mapping_info *info, int fd)
+{
+	struct statfs *mounts;
+	struct stat st;
+	struct mapping_info active;
+	char path[MNAMELEN + 5];
+	int i, count, r;
+
+	if (fstat(fd, &st) < 0)
+		return -errno;
+	info->image_dev = st.st_dev;
+	info->image_ino = st.st_ino;
+	count = getmntinfo(&mounts, MNT_NOWAIT);
+	if (!count)
+		return -EIO;
+	for (i = 0; i < count; i++) {
+		if (strncmp(mounts[i].f_mntonname, MAPPING_ROOT "/", sizeof(MAPPING_ROOT)))
+			continue;
+		if (strcmp(mounts[i].f_fstypename, MOUNT_FUSEFS))
+			return -EBUSY;
+		snprintf(path, sizeof(path), "%s/info", mounts[i].f_mntonname);
+		r = read_info(path, &active);
+		if (r < 0)
+			return r;
+		if (active.image_dev == st.st_dev && active.image_ino == st.st_ino)
+			return -EBUSY;
+	}
 	return 0;
 }
 
