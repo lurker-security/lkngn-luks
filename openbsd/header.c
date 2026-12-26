@@ -4,18 +4,26 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <uuid/uuid.h>
 #include "context.h"
 
 int accept_header(struct crypt_device *cd, const struct luks_phdr *hdr)
 {
 	struct crypt_pbkdf_type pbkdf = cd->pbkdf;
+	uuid_t id;
 	int i, r;
 
 	/* No detached data device. Bound allocations before processing slots. */
+	if (!hdr->cipherName[0] || !hdr->cipherMode[0] ||
+	    crypt_is_cipher_null(hdr->cipherName) || uuid_parse(hdr->uuid, id))
+		return -EINVAL;
 	if (!hdr->payloadOffset || !hdr->mkDigestIterations ||
 	    hdr->keyBytes > LUKS_MAX_KEYSLOT_SIZE / LUKS_STRIPES)
 		return -EINVAL;
 	for (i = 0; i < LUKS_NUMKEYS; i++) {
+		if (hdr->keyblock[i].active != LUKS_KEY_ENABLED &&
+		    hdr->keyblock[i].active != LUKS_KEY_DISABLED)
+			return -EINVAL;
 		if (hdr->keyblock[i].active == LUKS_KEY_ENABLED &&
 		    !hdr->keyblock[i].passwordIterations)
 			return -EINVAL;

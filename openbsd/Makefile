@@ -66,6 +66,7 @@ test-api: test-api.o libcryptsetup.so.1.0
 
 check: all test-tty test-payload test-device test-api crypto-vectors
 	sh test-images.sh
+	sh test-malformed.sh
 	sh test-cli.sh
 	sh test-backup.sh
 	sh test-interrupt.sh
