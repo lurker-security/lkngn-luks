@@ -1,6 +1,31 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 . "$(dirname "$0")/gate-common.sh"
+
+race()
+{
+	pids=
+	for i in $(jot 12); do
+		"$cryptsetup" "$@" 2>"$tmp/$1$i.log" &
+		pids="$pids $!"
+	done
+	successes=0
+	unexpected=0
+	for pid in $pids; do
+		result=0
+		wait "$pid" || result=$?
+		case "$1/$result" in
+			open/0) active=yes; successes=$((successes + 1)) ;;
+			close/0) active=no; successes=$((successes + 1)) ;;
+			# A racing close can see a busy flush or a removed provider.
+			open/5|close/5|close/4) ;;
+			*) unexpected=$result ;;
+		esac
+	done
+	[ "$unexpected" -eq 0 ] && [ "$successes" -eq 1 ] ||
+		fail "Concurrent $1 had $successes successes and unexpected error $unexpected"
+}
+
 image="$tmp/space & <special>"
 key=$tmp/key
 printf 'key\000with\nbytes\377' >"$key"
@@ -11,6 +36,11 @@ expect_exit 2 "$cryptsetup" open -d "$tmp/wrong" "$image" "$name"
 expect_exit 1 "$cryptsetup" open -d "$key" "$image" "$name/bad"
 [ ! -e "$dev" ]
 ln "$image" "$tmp/link"
+race open -d "$key" "$image" "$name"
+[ -c "$dev" ]
+race close "$name"
+[ ! -e "$dev" ]
+echo "Verified exclusive concurrent open and close"
 gate_open -d "$key"
 "$cryptsetup" status "$name" | grep -Fq "$image"
 "$cryptsetup" status "$dev" | grep -Fq 'aes-xts-plain64'
