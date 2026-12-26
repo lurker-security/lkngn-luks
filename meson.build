@@ -29,6 +29,8 @@ conf.set('_GNU_SOURCE', true)
 use_geom_gate = host_machine.system() == 'freebsd'
 if use_geom_gate
     conf.set10('USE_GEOM_GATE', true)
+    conf.set_quoted('CRYPTSETUP_GATE_WORKER',
+        join_paths(get_option('prefix'), get_option('libexecdir'), 'cryptsetup-ggate'))
     conf.set10('LUKS1_ONLY', true)
     # Token APIs use ENOANO to report that authentication is needed.
     conf.set('ENOANO', 'ENEEDAUTH')

@@ -45,6 +45,7 @@ struct gate_state {
 };
 
 struct crypt_device;
+int gate_launch(int fd, const struct gate_start *start);
 int gate_control(struct crypt_device *cd);
 int gate_lookup(const char *name, struct gate_state *state);
 int gate_name(const char *name, char provider[NAME_MAX]);
