@@ -159,6 +159,7 @@ int bridge_serve(const char *dir, const struct mapping_info *info, int ready)
 	if (r < 0)
 		return r;
 	state = *info;
+	state.worker = getpid();
 	state.size = volume.size;
 	setproctitle("%s", state.name);
 

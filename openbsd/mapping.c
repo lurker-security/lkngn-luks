@@ -85,7 +85,7 @@ int mapping_read(const struct mapping_paths *paths, struct mapping_info *info)
 	close(fd);
 	if (r)
 		return r;
-	if (n != sizeof(*info) || info->version != MAPPING_VERSION ||
+	if (n != sizeof(*info) || info->version != MAPPING_VERSION || info->worker < 2 ||
 	    info->name[sizeof(info->name) - 1] || info->path[sizeof(info->path) - 1] ||
 	    info->cipher[sizeof(info->cipher) - 1] || info->mode[sizeof(info->mode) - 1] ||
 	    info->uuid[sizeof(info->uuid) - 1] || mapping_paths(&check, info->name) ||

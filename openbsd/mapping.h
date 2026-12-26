@@ -9,7 +9,7 @@
 #include "vnd.h"
 
 #define MAPPING_ROOT "/var/run/cryptsetup"
-#define MAPPING_VERSION 1
+#define MAPPING_VERSION 2
 #define MAPPING_NAME_LEN 65
 #define MAPPING_CONTROL_FD 3
 #define MAPPING_IMAGE_FD 4
@@ -22,6 +22,7 @@ struct mapping_info {
 	uint32_t key_bytes;
 	int io_error;
 	int sync_error;
+	pid_t worker;
 	off_t start;
 	off_t size;
 	char name[MAPPING_NAME_LEN];
