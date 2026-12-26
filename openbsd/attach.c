@@ -7,7 +7,10 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +76,61 @@ static void rollback(const struct mapping_paths *paths, pid_t worker, int unit)
 	rmdir(paths->base);
 }
 
+/* A crash between mkdir and mount, or unmount and rmdir, can leave the
+ * private directories behind. Called only after excluding live mounts
+ * under the namespace lock. Never follow links or remove file contents. */
+static int prepare_directory(const char *base, int lock)
+{
+	struct stat root, st;
+	struct dirent *de;
+	DIR *dir;
+	char stale[16] = "";
+	const char *err;
+	int fd, unit, r = -EEXIST;
+
+	if (!mkdir(base, 0700))
+		return 0;
+	if (errno != EEXIST || fstat(lock, &root) < 0)
+		return -errno;
+	fd = open(base, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+	if (fd < 0)
+		return -errno;
+	dir = fdopendir(fd);
+	if (!dir) {
+		r = -errno;
+		close(fd);
+		return r;
+	}
+	if (fstat(fd, &st) < 0 || st.st_dev != root.st_dev || st.st_uid ||
+	    (st.st_mode & 07777) != 0700)
+		goto out;
+	for (;;) {
+		errno = 0;
+		de = readdir(dir);
+		if (!de) {
+			if (errno)
+				goto out;
+			break;
+		}
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+			continue;
+		unit = strtonum(de->d_name, 0, INT_MAX, &err);
+		if (stale[0] || err)
+			goto out;
+		snprintf(stale, sizeof(stale), "%d", unit);
+		if (strcmp(stale, de->d_name) ||
+		    fstatat(fd, stale, &st, AT_SYMLINK_NOFOLLOW) < 0 ||
+		    st.st_dev != root.st_dev || st.st_uid || !S_ISDIR(st.st_mode) ||
+		    (st.st_mode & 07777) != 0700)
+			goto out;
+	}
+	if (!stale[0] || !unlinkat(fd, stale, AT_REMOVEDIR))
+		r = 0;
+out:
+	closedir(dir);
+	return r;
+}
+
 static int attach(void)
 {
 	struct mapping_info info;
@@ -122,8 +180,9 @@ static int attach(void)
 	r = mapping_set_unit(&paths, unit);
 	if (r < 0)
 		return r;
-	if (mkdir(paths.base, 0700) < 0)
-		return -errno;
+	r = prepare_directory(paths.base, lock);
+	if (r < 0)
+		return r;
 	if (mkdir(paths.dir, 0700) < 0) {
 		r = -errno;
 		rmdir(paths.base);

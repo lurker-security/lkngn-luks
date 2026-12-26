@@ -50,3 +50,18 @@ close_image
 open_image -d "$tmp/key" "$tmp/image"
 close_image
 echo "Caller death during activation and interrupted close recovery passed"
+
+# A signal after unmount but before rmdir can leave a private directory.
+# Limit recovery to a single empty numeric child owned by root.
+base=/var/run/cryptsetup/$name
+mkdir -m 700 "$base" "$base/3"
+touch "$base/3/keep"
+expect_error 5 "$crypt" open -d "$tmp/key" "$tmp/image" "$name"
+test -f "$base/3/keep"
+rm "$base/3/keep"
+open_image -d "$tmp/key" "$tmp/image"
+close_image
+mkdir -m 700 "$base"
+open_image -d "$tmp/key" "$tmp/image"
+close_image
+echo "Reclaimed empty mount directories and refused unrelated contents"
