@@ -84,6 +84,8 @@ static void check_slots(struct crypt_device *cd, const char *image)
 	assert(!crypt_init(&stale, image));
 	assert(!crypt_load(stale, NULL, NULL));
 	assert(crypt_keyslot_add_by_volume_key(cd, 8, NULL, 0, first, sizeof(first)) == -EINVAL);
+	assert(crypt_keyslot_add_by_volume_key(cd, 0, NULL, 0, "", 0) == -EINVAL);
+	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_INACTIVE);
 	assert(crypt_keyslot_add_by_volume_key(cd, CRYPT_ANY_SLOT, NULL, 0,
 					       first, sizeof(first)) == 0);
 	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_ACTIVE_LAST);
@@ -123,6 +125,8 @@ static void check_rotation(struct crypt_device *cd)
 	const char key[] = { 1, 0, 2, 0, 3 };
 
 	assert(crypt_keyslot_change_by_passphrase(cd, 0, 5, old, 1, key, sizeof(key)) == -EPERM);
+	assert(crypt_keyslot_change_by_passphrase(cd, 0, 5, old, sizeof(old), "", 0) == -EINVAL);
+	assert(crypt_keyslot_status(cd, 0) == CRYPT_SLOT_ACTIVE_LAST);
 	assert(crypt_keyslot_change_by_passphrase(cd, 0, 5, old, sizeof(old), key, sizeof(key)) == 5);
 	assert(crypt_activate_by_passphrase(cd, NULL, CRYPT_ANY_SLOT, old, sizeof(old), 0) == -EPERM);
 	assert(crypt_keyslot_change_by_passphrase(cd, 5, 5, key, sizeof(key), old, sizeof(old)) == 5);

@@ -64,7 +64,7 @@ static int set_slot(struct crypt_device *cd, int slot, struct volume_key *vk,
 	struct luks_phdr hdr = cd->hdr;
 	int r;
 
-	if (!pass || !vk || !cd->pbkdf.hash ||
+	if (!pass || !len || !vk || !cd->pbkdf.hash ||
 	    strcmp(cd->pbkdf.type, CRYPT_KDF_PBKDF2) ||
 	    strcasecmp(cd->pbkdf.hash, hdr.hashSpec))
 		return -EINVAL;
