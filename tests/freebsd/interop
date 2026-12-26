@@ -1,0 +1,88 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run from an SSH client. Only copy closed, encrypted images between hosts.
+set -eu
+
+usage()
+{
+	echo "Usage: $0 linux-ssh-host freebsd-ssh-host [aes|serpent|twofish] [--quick]" >&2
+	exit 1
+}
+
+[ "$#" -ge 2 ] && [ "$#" -le 4 ] || usage
+linux=$1
+freebsd=$2
+cipher=${3:-aes}
+case "$cipher" in aes|serpent|twofish) ;; *) usage ;; esac
+case "${4:-}" in
+	'') cost=full ;;
+	--quick) cost=quick ;;
+	*) usage ;;
+esac
+helpers=$(dirname "$0")
+
+connect()
+{
+	ssh -T -o BatchMode=yes -- "$@"
+}
+
+stage()
+{
+	host=$1
+	shift
+	cat "$helpers/mount-exfat.sh" "$helpers/interop-host.sh" |
+		connect "$host" sudo -n sh -s -- "$cipher" "$cost" "$@"
+}
+
+init()
+{
+	dir=$(stage "$1" "$2" init)
+	# Only put a generated, validated directory name into SSH commands.
+	case "$dir" in *[!a-zA-Z0-9./-]*) exit 1 ;; esac
+	case "${dir#*/luks1-interop.}" in *[!a-zA-Z0-9]*) exit 1 ;; esac
+	case "$2/$dir" in
+		Linux//dev/shm/luks1-interop.????????|FreeBSD//var/tmp/luks1-interop.????????)
+			printf '%s\n' "$dir" ;;
+		*) exit 1 ;;
+	esac
+}
+
+copy_image()
+{
+	connect "$1" sudo -n dd if="$2/image" bs=131072 status=none |
+		connect "$3" sudo -n dd of="$4/image" bs=131072 status=none
+}
+
+cleanup()
+{
+	rc=$?
+	if [ -n "$src" ]; then stage "$source_host" "$source_os" clean "$src" || rc=1; fi
+	if [ -n "$dst" ]; then stage "$peer_host" "$peer_os" clean "$dst" || rc=1; fi
+	exit "$rc"
+}
+
+round_trip()
+(
+	source_host=$1
+	source_os=$2
+	peer_host=$3
+	peer_os=$4
+	src=
+	dst=
+	trap cleanup EXIT
+	trap 'exit 1' HUP INT TERM
+	src=$(init "$source_host" "$source_os")
+	dst=$(init "$peer_host" "$peer_os")
+	echo "Testing $cipher-xts-plain64 from $source_host to $peer_host and back ($cost)"
+	first=$(stage "$source_host" "$source_os" create "$src")
+	case "$first" in ''|*[!0-9a-f:-]*) exit 1 ;; esac
+	copy_image "$source_host" "$src" "$peer_host" "$dst"
+	second=$(stage "$peer_host" "$peer_os" update "$dst" "$first")
+	case "$second" in ''|*[!0-9a-f:-]*) exit 1 ;; esac
+	copy_image "$peer_host" "$dst" "$source_host" "$src"
+	stage "$source_host" "$source_os" verify "$src" "$second"
+	echo "Verified $source_os -> $peer_os -> $source_os on $cipher-xts-plain64"
+)
+
+round_trip "$linux" Linux "$freebsd" FreeBSD
+round_trip "$freebsd" FreeBSD "$linux" Linux
