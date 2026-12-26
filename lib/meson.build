@@ -68,6 +68,7 @@ if use_geom_gate
     subdir('freebsd')
     libcryptsetup_sources += files(
         'freebsd/activate.c',
+        'freebsd/benchmark.c',
         'freebsd/control.c',
         'freebsd/device.c',
         'freebsd/devpath.c',

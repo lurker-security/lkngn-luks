@@ -11,6 +11,7 @@
 
 #include "internal.h"
 
+#if !USE_GEOM_GATE
 int crypt_benchmark(struct crypt_device *cd,
 	const char *cipher,
 	const char *cipher_mode,
@@ -79,6 +80,7 @@ out:
 
 	return r;
 }
+#endif
 
 int crypt_benchmark_pbkdf(struct crypt_device *cd,
 	struct crypt_pbkdf_type *pbkdf,

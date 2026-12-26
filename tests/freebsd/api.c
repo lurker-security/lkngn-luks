@@ -40,6 +40,7 @@ int main(int argc, char **argv)
 	const char pass[] = "binary\0password\n";
 	char file[] = "/var/tmp/cryptsetup-api.XXXXXXXX", node[128];
 	char data[512], check[sizeof(data)];
+	double enc, dec;
 	const char *name = strrchr(file, '/') + 1;
 	bool activate = argc == 2 && !strcmp(argv[1], "--activate"), active = false;
 	int fd = -1, rc = 1, status, i;
@@ -55,6 +56,9 @@ int main(int argc, char **argv)
 	fd = -1;
 	snprintf(node, sizeof(node), "%s/%s", crypt_get_dir(), name);
 
+	CHECK(crypt_benchmark(NULL, "aes", "xts", 64, 0, 511, &enc, &dec) == -EINVAL);
+	CHECK(!crypt_benchmark(NULL, "aes", "xts-plain64", 64, 0, 1 << 20, &enc, &dec));
+	CHECK(enc > 0 && dec > 0);
 	CHECK(!crypt_init(&cd, file));
 	CHECK(crypt_format(cd, CRYPT_LUKS2, "aes", "xts-plain64", NULL, NULL, 64, NULL) == -ENOTSUP);
 	CHECK(!crypt_set_pbkdf_type(cd, &pbkdf));
