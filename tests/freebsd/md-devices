@@ -54,3 +54,13 @@ grep -q 'No space left on device' "$tmp/output"
 gate_close
 verify_data
 echo "Verified backing filesystem ENOSPC and recovery of earlier writes"
+
+unmount_test
+mount -t ufs -o ro "/dev/$disk" "$mnt"
+mounted=yes
+gate_open -d "$key"
+"$cryptsetup" status "$name" | grep -q readonly
+dd if="$dev" of="$tmp/check" bs=1m count=2 status=none
+cmp "$tmp/data" "$tmp/check"
+gate_close
+echo "Verified automatic read-only activation on a read-only backing filesystem"

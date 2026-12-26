@@ -39,6 +39,11 @@ static int start_mapping(struct crypt_device *cd, const char *name,
 		return -errno;
 
 	fd = freebsd_open_payload(cd, t->data_device, map->readonly);
+	if (fd == -EROFS && !map->readonly) {
+		/* Match the read-only media fallback in device_info(). */
+		map->readonly = true;
+		fd = freebsd_open_payload(cd, t->data_device, true);
+	}
 	if (fd < 0)
 		return fd;
 	crypt_safe_memcpy(start->key, crypt_volume_key_get_key(t->u.crypt.vk), map->key_bytes);
