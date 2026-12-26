@@ -49,7 +49,6 @@ libcryptsetup_sources = files(
     'verity/verity_hash.c',
     'crypt_plain.c',
     'keyslot_context.c',
-    'libdevmapper.c',
     'random.c',
     'setup.c',
     'utils.c',
@@ -66,10 +65,14 @@ libcryptsetup_sources = files(
 )
 
 if use_geom_gate
-    libcryptsetup_sources += files('freebsd/device.c', 'freebsd/devpath.c')
+    libcryptsetup_sources += files(
+        'freebsd/device.c',
+        'freebsd/devpath.c',
+        'freebsd/unsupported.c',
+    )
     loop_source = files('freebsd/loop.c')
 else
-    libcryptsetup_sources += files('utils_device.c', 'utils_devpath.c')
+    libcryptsetup_sources += files('libdevmapper.c', 'utils_device.c', 'utils_devpath.c')
     loop_source = files('utils_loop.c')
 endif
 libcryptsetup_sources += loop_source
