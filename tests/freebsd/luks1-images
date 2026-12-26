@@ -1,0 +1,40 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The supplied images have a FAT volume with serial number DEAD-BABE.
+set -eu
+umask 077
+cryptsetup=${1:?supply the path to cryptsetup}
+activate=${2:-}
+images=$(dirname "$0")/../luks1-images.tar.xz
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/luks1-images.XXXXXXXX")
+name=${tmp##*/}
+dev=/dev/mapper/$name
+active=no
+
+cleanup()
+{
+	if [ "$active" = yes ]; then
+		"$cryptsetup" close "$name"
+	fi
+	rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+tar -xf "$images" --no-same-owner -C "$tmp"
+dir=$tmp/luks1-images
+for image in "$dir"/*-xts-plain64-*.img "$dir"/*-cbc-essiv-sha256-*.img; do
+	echo "Checking ${image##*/}"
+	"$cryptsetup" isLuks --type luks1 "$image"
+	"$cryptsetup" luksOpen -d "$dir/keyfile1" --test-passphrase "$image"
+	[ "$activate" = --activate ] || continue
+	"$cryptsetup" luksOpen -d "$dir/keyfile1" --readonly "$image" "$name"
+	active=yes
+	"$cryptsetup" status "$dev" >/dev/null
+	dd if="$dev" of="$tmp/boot" bs=512 count=1 status=none
+	serial=$(od -An -j39 -N4 -tx1 "$tmp/boot" | tr -d '[:space:]')
+	[ "$serial" = bebaadde ]
+	"$cryptsetup" luksClose "$name"
+	active=no
+	[ ! -e "$dev" ]
+done

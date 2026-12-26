@@ -15,3 +15,7 @@ io_test = executable('gate-io-test', 'io.c', '../../lib/freebsd/io.c',
     link_with: libcrypto_backend,
     include_directories: includes_lib)
 test('gate-io', io_test)
+
+if get_option('cryptsetup')
+    test('luks1-images', find_program('luks1-images'), args: [cryptsetup])
+endif
