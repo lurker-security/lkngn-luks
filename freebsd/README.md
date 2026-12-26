@@ -168,3 +168,36 @@ device. An idle orphan can be removed with `cryptsetup close`. Reopen and
 check the filesystem before mounting it again. There is no guarantee that
 an interrupted write reached storage. Do not remove or resize the private
 md device by hand.
+
+## Run the tests
+
+`meson test -C build --print-errorlogs` runs without root. It covers crypto
+vectors, metadata and CLI handling, keyfiles, all eight keyslots, damaged
+headers, metadata flush errors and existing LUKS1 images.
+
+After installation, run the following from a trusted checkout on a FreeBSD
+test host. The privileged tests create scratch providers and files under
+`/var/tmp` or `/tmp`. They exercise the public library, injected activation
+failures, concurrent opens, busy closes, read-only media, disk growth,
+interrupted writes and recovery. Full-disk tests use bounded scratch
+filesystems. Expected errors from these cases appear in the output.
+
+```sh
+sudo build/tests/freebsd/gate-md-test
+sudo build/tests/freebsd/luks1-api-test --activate
+sudo tests/freebsd/integration /usr/local/sbin/cryptsetup
+```
+
+The integration suite tests AES, Serpent and Twofish on both UFS versions
+with a 5000 ms PBKDF2 target. Add `--exfat` for the same checks on exFAT.
+`--large` exercises a sparse 3 TiB container and checks the SHA-256 of a
+4097 MiB file after reopening. It requires sparse files and at least 7 GiB
+free. Use `--quick` to reduce the filesystem tests to 1000 PBKDF2 iterations
+on disposable images only.
+
+`tests/freebsd/luks1-images` also runs in the integration suite. It opens
+copies of ten upstream images, checks the filesystem signature, writes and
+rereads sample data and restores the original plaintext. The complete
+encrypted images must then match their starting SHA-256 checksums. This
+checks existing fixtures on FreeBSD. Live two-way testing with Linux
+device-mapper remains unverified.
