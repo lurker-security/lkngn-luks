@@ -67,6 +67,7 @@ libcryptsetup_sources = files(
 if use_geom_gate
     subdir('freebsd')
     libcryptsetup_sources += files(
+        'freebsd/control.c',
         'freebsd/device.c',
         'freebsd/devpath.c',
         'freebsd/info.c',

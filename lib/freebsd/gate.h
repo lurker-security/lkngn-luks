@@ -44,6 +44,8 @@ struct gate_state {
 	bool busy;
 };
 
+struct crypt_device;
+int gate_control(struct crypt_device *cd);
 int gate_lookup(const char *name, struct gate_state *state);
 int gate_name(const char *name, char provider[NAME_MAX]);
 int gate_encode(const struct gate_mapping *map, int fd, char info[G_GATE_INFOSIZE]);
