@@ -10,3 +10,8 @@ info_test = executable('gate-info-test', 'info.c', '../../lib/freebsd/info.c',
     link_with: libcrypto_backend,
     include_directories: includes_lib)
 test('gate-info', info_test)
+
+io_test = executable('gate-io-test', 'io.c', '../../lib/freebsd/io.c',
+    link_with: libcrypto_backend,
+    include_directories: includes_lib)
+test('gate-io', io_test)
