@@ -4010,6 +4010,7 @@ out:
 	return r;
 }
 
+#if !USE_GEOM_GATE
 int crypt_resize(struct crypt_device *cd, const char *name, uint64_t new_size)
 {
 	struct crypt_dm_active_device dmdq, dmd = {};
@@ -4203,6 +4204,7 @@ out:
 
 	return r;
 }
+#endif
 
 int crypt_set_uuid(struct crypt_device *cd, const char *uuid)
 {

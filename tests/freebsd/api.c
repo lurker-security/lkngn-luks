@@ -69,11 +69,18 @@ int main(int argc, char **argv)
 	CHECK(info.offset == crypt_get_data_offset(cd) && !info.iv_offset);
 	CHECK(info.size + info.offset == (32 << 11));
 	CHECK(!(info.flags & CRYPT_ACTIVATE_READONLY));
+	CHECK(crypt_resize(query, name, info.size - 1) == -ENOTSUP);
+	CHECK(crypt_resize(query, name, UINT64_MAX) == -EINVAL);
+	CHECK(!truncate(file, 64 << 20));
+	CHECK(!crypt_resize(query, name, 0));
+	CHECK(!crypt_get_active_device(query, name, &info));
+	CHECK(info.size + info.offset == (64 << 11));
 	fd = open(node, O_RDWR);
 	CHECK(fd >= 0 && crypt_status(NULL, name) == CRYPT_BUSY);
 	CHECK(crypt_deactivate(query, name) == -EBUSY);
 	arc4random_buf(data, sizeof(data));
 	CHECK(pwrite(fd, data, sizeof(data), 512) == sizeof(data));
+	CHECK(pwrite(fd, data, sizeof(data), 48 << 20) == sizeof(data));
 	close(fd);
 	fd = -1;
 	CHECK(!crypt_deactivate(query, name));
@@ -86,6 +93,9 @@ int main(int argc, char **argv)
 	CHECK(info.flags & CRYPT_ACTIVATE_READONLY);
 	fd = open(node, O_RDONLY);
 	CHECK(fd >= 0 && pread(fd, check, sizeof(check), 512) == sizeof(check));
+	CHECK(!memcmp(data, check, sizeof(data)));
+	memset(check, 0, sizeof(check));
+	CHECK(pread(fd, check, sizeof(check), 48 << 20) == sizeof(check));
 	CHECK(!memcmp(data, check, sizeof(data)));
 	rc = 0;
 out:

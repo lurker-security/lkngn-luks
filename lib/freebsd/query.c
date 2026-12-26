@@ -2,6 +2,7 @@
 /* Resolve the active provider using the native GEOM configuration. */
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <libgeom.h>
 
@@ -21,6 +22,7 @@ static const char *property(struct ggeom *geom, const char *name)
 static int read_provider(struct ggeom *geom, struct gprovider *p, struct gate_state *state)
 {
 	const char *access_mode = property(geom, "access");
+	const char *unit = property(geom, "unit"), *error;
 	int r;
 
 	if (!access_mode || !p->lg_mode || p->lg_sectorsize != SECTOR_SIZE ||
@@ -29,6 +31,9 @@ static int read_provider(struct ggeom *geom, struct gprovider *p, struct gate_st
 	r = gate_decode(state, property(geom, "info"));
 	if (r)
 		return r;
+	state->unit = strtonum(unit ?: "", 0, INT_MAX, &error);
+	if (error)
+		state->can_resize = false;
 	state->busy = strcmp(p->lg_mode, "r0w0e0") != 0;
 	state->map.readonly = !strcmp(access_mode, "read-only");
 	state->map.sectors = p->lg_mediasize >> SECTOR_SHIFT;

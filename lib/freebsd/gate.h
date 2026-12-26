@@ -45,6 +45,7 @@ struct gate_md {
 struct gate_state {
 	struct gate_mapping map;
 	struct gate_md md;
+	int unit; /* GEOM Gate unit, distinct from md.unit. */
 	pid_t worker;
 	dev_t device;
 	ino_t inode;

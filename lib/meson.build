@@ -75,6 +75,7 @@ if use_geom_gate
         'freebsd/launch.c',
         'freebsd/md.c',
         'freebsd/query.c',
+        'freebsd/resize.c',
         'freebsd/target.c',
         'freebsd/unsupported.c',
     )
