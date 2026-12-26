@@ -21,7 +21,7 @@ LUKS1 = af.o keymanage.o keyencryption.o volumekey.o utils.o utils_crypt.o \
 	utils_benchmark.o utils_keyring.o
 LIBOBJS = deactivate.o active.o activate.o launch.o mapping.o vnd.o context.o header.o backup.o keyslot.o device.o ${CRYPTO} ${LUKS1}
 TOOLS = cli.o utils_tools.o utils_password.o utils_args.o
-OBJS = test-active.o test-sync.o attach.o bridge.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
+OBJS = test-tty.o test-active.o test-sync.o attach.o bridge.o payload.o test-payload.o ${TOOLS} test-api.o ${LIBOBJS} test-device.o crypto-vectors.o
 LIBS = libcryptsetup.a libcryptsetup.so.1.0
 
 all: cryptsetup-vnd ${LIBS} cryptsetup
@@ -52,6 +52,9 @@ test-device: test-device.o device.o
 test-payload: test-payload.o payload.o ${CRYPTO}
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} ${LDLIBS}
 
+test-tty: test-tty.o
+	${CC} ${LDFLAGS} -o $@ ${.ALLSRC} -lutil
+
 test-sync: test-sync.o
 	${CC} ${LDFLAGS} -o $@ ${.ALLSRC}
 
@@ -61,11 +64,12 @@ test-active: test-active.o libcryptsetup.so.1.0
 test-api: test-api.o libcryptsetup.so.1.0
 	${CC} ${LDFLAGS} -o $@ test-api.o -L. -lcryptsetup
 
-check: all test-payload test-device test-api crypto-vectors
+check: all test-tty test-payload test-device test-api crypto-vectors
 	sh test-images.sh
 	sh test-cli.sh
 	sh test-backup.sh
 	sh test-interrupt.sh
+	./test-tty
 	./test-payload
 	./test-device
 	./crypto-vectors
@@ -83,7 +87,7 @@ check-root: all test-sync test-active
 	sh test-disconnect.sh
 
 clean:
-	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload test-sync test-active
+	rm -f ${OBJS} cryptsetup cryptsetup-vnd ${LIBS} ${OBJS:.o=.d} crypto-vectors test-device test-api test-payload test-sync test-active test-tty
 
 .c.o:
 	${CC} ${CPPFLAGS} ${CFLAGS} -c $< -o $@
